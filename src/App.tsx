@@ -3,22 +3,25 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { Login } from './components/Login';
-import { Presentation } from './components/Presentation';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
-import { AdminDashboard } from './components/views/AdminDashboard';
-import { DocenteDashboard } from './components/views/DocenteDashboard';
-import { Perfil } from './components/views/Perfil';
 import { motion, AnimatePresence } from 'motion/react';
 import { Bell, CheckCircle2, Sparkles, Loader2, Megaphone, X } from 'lucide-react';
 import { getThemeClasses } from './lib/themeUtils';
-import { ChatBotWidget } from './components/ChatBotWidget';
 import { SplashLoader } from './components/SplashLoader';
 import { UploadProgressModal } from './components/UploadProgressModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { PanelFallback } from './components/ui/KeepAlivePanel';
+
+// Route-level code splitting: each role only downloads the screens it can actually use
+const Login = lazy(() => import('./components/Login').then(m => ({ default: m.Login })));
+const Presentation = lazy(() => import('./components/Presentation').then(m => ({ default: m.Presentation })));
+const AdminDashboard = lazy(() => import('./components/views/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const DocenteDashboard = lazy(() => import('./components/views/DocenteDashboard').then(m => ({ default: m.DocenteDashboard })));
+const Perfil = lazy(() => import('./components/views/Perfil').then(m => ({ default: m.Perfil })));
+const ChatBotWidget = lazy(() => import('./components/ChatBotWidget').then(m => ({ default: m.ChatBotWidget })));
 
 const FloatingNotificationItem: React.FC<{
   notification: any;
@@ -188,7 +191,9 @@ function AppContent() {
               transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
               className="w-full text-zinc-950 dark:text-zinc-50"
             >
-              <Presentation onStartLogin={() => setShowLoginScreen(true)} />
+              <Suspense fallback={null}>
+                <Presentation onStartLogin={() => setShowLoginScreen(true)} />
+              </Suspense>
             </motion.div>
           ) : (
             <motion.div
@@ -199,7 +204,9 @@ function AppContent() {
               transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
               className="w-full h-full text-zinc-950 dark:text-zinc-50"
             >
-              <Login />
+              <Suspense fallback={null}>
+                <Login />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
@@ -223,7 +230,8 @@ function AppContent() {
       configuracion: 'Ajustes del Sistema',
       asistencias: 'Asistencias del Docente',
       notas: 'Gestión de Notas de Estudiantes',
-      perfil: 'Tu Perfil del Sistema'
+      perfil: 'Tu Perfil del Sistema',
+      avisos: 'Avisos y Noticias'
     };
     return labels[activeTab] || 'ENLACEC';
   };
@@ -333,6 +341,7 @@ function AppContent() {
 
         <main ref={mainRef} className={`flex-1 ${activeTab === 'pizarra' || activeTab === 'tesla-ai' ? 'overflow-hidden flex flex-col min-h-0' : 'overflow-y-auto'} bg-white/5 dark:bg-slate-900/30 transition-colors duration-300`}>
           <ErrorBoundary fallbackTitle="Error inesperado al cargar la vista">
+            <Suspense fallback={<PanelFallback />}>
             {activeTab === 'perfil' ? (
               <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
                 <Perfil />
@@ -342,6 +351,7 @@ function AppContent() {
             ) : (
               <DocenteDashboard activeTab={activeTab} onChangeTab={setActiveTab} />
             )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>
@@ -498,7 +508,11 @@ function AppContent() {
       </AnimatePresence>
 
       {/* Floating EnlaceC AI Chatbot Widget */}
-      {activeTab !== 'pizarra' && activeTab !== 'tesla-ai' && <ChatBotWidget />}
+      {activeTab !== 'pizarra' && activeTab !== 'tesla-ai' && (
+        <Suspense fallback={null}>
+          <ChatBotWidget />
+        </Suspense>
+      )}
 
       <UploadProgressModal
         isOpen={uploadProgress.isOpen}

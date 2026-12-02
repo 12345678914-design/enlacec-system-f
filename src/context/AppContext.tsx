@@ -7,7 +7,6 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { envConfig } from '../config/envConfig';
 import { uploadToCloudinaryClient } from '../services/clientServices';
-import { generateTeacherBoleta } from '../utils/pdfGenerator';
 import { 
   User, 
   Student, 
@@ -3211,6 +3210,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           let pdfUrl: string | undefined = undefined;
           if (prof) {
             const teacherRecords = attendance.filter(r => r.teacherId === prof.id || r.teacherName === prof.name);
+            // jsPDF is loaded on demand so it is not part of the initial bundle
+            const { generateTeacherBoleta } = await import('../utils/pdfGenerator');
             const pdfRes = generateTeacherBoleta(prof, teacherRecords, false, {
               amount,
               concepto: `Recibo de Honorarios - ${profName} - ${courseName} (${attRecord.date})`,
