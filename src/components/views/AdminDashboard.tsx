@@ -90,7 +90,9 @@ import {
   Copy,
   AlertTriangle,
   ShieldCheck,
-  RefreshCw
+  RefreshCw,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -745,6 +747,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
 
   // Vault Passcode management state in settings
   const [inputVaultCode, setInputVaultCode] = useState(vaultPasscode || '1234');
+  const [showVaultCode, setShowVaultCode] = useState(false);
   const [vaultCodeMsg, setVaultCodeMsg] = useState('');
   const [isSavingVaultCode, setIsSavingVaultCode] = useState(false);
 
@@ -6994,14 +6997,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5">
+                  <div className="relative w-full max-w-[200px]">
                   <input
-                    type="text"
+                    type={showVaultCode ? 'text' : 'password'}
+                    autoComplete="new-password"
                     maxLength={12}
                     value={inputVaultCode}
                     onChange={(e) => setInputVaultCode(e.target.value.replace(/[^a-zA-Z0-9]/g, ''))}
-                    placeholder="Ej. 1234"
-                    className="w-full max-w-[200px] px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg text-xs font-mono font-bold tracking-widest text-slate-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    placeholder="Nueva clave"
+                    className="w-full pl-3 pr-9 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg text-xs font-mono font-bold tracking-widest text-slate-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowVaultCode(v => !v)}
+                    aria-label={showVaultCode ? 'Ocultar clave' : 'Mostrar clave'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700 dark:hover:text-zinc-200 cursor-pointer"
+                  >
+                    {showVaultCode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                  </div>
                   <button
                     type="button"
                     disabled={isSavingVaultCode || !inputVaultCode.trim()}
