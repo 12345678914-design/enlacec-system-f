@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { SectionTabs } from '../ui/SectionTabs';
 import { useApp } from '../../context/AppContext';
 import { getThemeClasses } from '../../lib/themeUtils';
 import { uploadToCloudinaryClient } from '../../services/clientServices';
@@ -37,7 +38,8 @@ import {
   Truck,
   Building2,
   Settings2,
-  FileCheck2
+  FileCheck2,
+  Filter
 } from 'lucide-react';
 import {
   generateStudentBoleta,
@@ -132,7 +134,7 @@ export const BovedaFacturasView: React.FC = () => {
   const [showSunatConfigModal, setShowSunatConfigModal] = useState(false);
 
   // Aprobar Asistencia de Profesores States
-  const [showApproveAttendancePanel, setShowApproveAttendancePanel] = useState(true);
+  const [bovedaSection, setBovedaSection] = useState<'comprobantes' | 'sunat' | 'asistencias' | 'accesos'>('comprobantes');
   const [attendanceFilterTab, setAttendanceFilterTab] = useState<'pendientes' | 'aprobadas' | 'todas'>('pendientes');
   const [approvingSessionId, setApprovingSessionId] = useState<string | null>(null);
   const [isApprovingAll, setIsApprovingAll] = useState(false);
@@ -514,6 +516,23 @@ export const BovedaFacturasView: React.FC = () => {
   const [copyPasswordError, setCopyPasswordError] = useState('');
 
   // Push notification sender state
+  // Escape closes whichever vault dialog is open (they previously only closed with their X button)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setIsModalOpen(false);
+      setShowValidadorCpeModal(false);
+      setShowResumenDiarioModal(false);
+      setShowGreModal(false);
+      setShowSunatConfigModal(false);
+      setShowChangePasscodeModal(false);
+      setFacturaToBaja(null);
+      setCodeToCopy(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const [notifTitle, setNotifTitle] = useState('');
   const [notifBody, setNotifBody] = useState('');
   const [notifType, setNotifType] = useState('general');
@@ -1559,19 +1578,27 @@ export const BovedaFacturasView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Upper header section */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight flex items-center gap-3">
-            <Receipt className={`w-8 h-8 ${cl.primaryText}`} />
-            Bóveda de Facturas y Facturación SUNAT
+      {/* Header: title on the left, one primary action plus compact secondary actions on the right */}
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight flex items-center gap-2.5">
+            <Receipt className={`w-7 h-7 shrink-0 ${cl.primaryText}`} />
+            Bóveda de Facturas
           </h1>
-          <p className="text-sm text-slate-500 dark:text-zinc-400 mt-1">
-            Emisión híbrida (Sandbox Beta SUNAT <code className="font-mono font-bold">RUC {sunatConfig.rucEmisor}</code> + Notas Internas sin RUC), XML UBL 2.1, CDR, Bajas y Guías de Remisión.
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 flex items-center gap-2 flex-wrap">
+            <span>Facturación electrónica SUNAT · UBL 2.1 · XML · CDR · Bajas · Guías de Remisión</span>
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+              sunatConfig.modo === 'sandbox_beta'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60'
+                : 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/60'
+            }`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${sunatConfig.modo === 'sandbox_beta' ? 'bg-emerald-500' : 'bg-indigo-500'}`} />
+              {sunatConfig.modo === 'sandbox_beta' ? `Sandbox SUNAT · RUC ${sunatConfig.rucEmisor}` : 'Notas internas (sin RUC)'}
+            </span>
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <ReloadSupabaseButton label="Recargar Facturas" showDatabaseBadge={true} />
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <ReloadSupabaseButton label="Recargar" showDatabaseBadge={true} />
           <button
             type="button"
             onClick={() => {
@@ -1582,57 +1609,688 @@ export const BovedaFacturasView: React.FC = () => {
               setNewPassInput('');
               setConfirmPassInput('');
             }}
-            className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/60 transition-all text-xs cursor-pointer border border-indigo-200/50 dark:border-indigo-900/40"
-            title="Cambiar Contraseña de la Bóveda"
+            className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-slate-600 dark:text-slate-300 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-gray-200 dark:border-white/10 transition-all text-xs cursor-pointer"
+            title="Cambiar la clave de la Bóveda"
           >
             <Key className="w-3.5 h-3.5" />
-            Cambiar Clave
+            <span className="hidden sm:inline">Cambiar Clave</span>
           </button>
           <button
             type="button"
             onClick={handleLock}
-            className="flex items-center gap-2 px-3 py-2.5 rounded-xl font-bold text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 transition-all text-xs cursor-pointer"
-            title="Cerrar Sesión de la Bóveda"
+            className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-slate-600 dark:text-slate-300 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-gray-200 dark:border-white/10 transition-all text-xs cursor-pointer"
+            title="Cerrar la sesión de la Bóveda"
           >
             <Lock className="w-3.5 h-3.5" />
-            Cerrar Bóveda
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setValidadorModalTab('validadas');
-              setShowValidadorCpeModal(true);
-            }}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-all text-xs cursor-pointer"
-            title="Ver y buscar todas las facturas aprobadas/validadas en la SUNAT"
-          >
-            <ShieldCheck className="w-4 h-4 text-white" />
-            <span>Facturas Validadas SUNAT ({facturasValidadasSunatList.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowApproveAttendancePanel(prev => !prev)}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60 transition-all text-xs cursor-pointer"
-          >
-            <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Aprobar Asistencias Docentes</span>
-            {pendingTeacherAttendances.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black font-mono">
-                {pendingTeacherAttendances.length}
-              </span>
-            )}
+            <span className="hidden sm:inline">Cerrar Bóveda</span>
           </button>
           <button
             type="button"
             onClick={() => setIsModalOpen(true)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-white transition-all duration-300 shadow-md ${cl.primaryBg} ${cl.primaryHoverBg} hover:shadow-lg cursor-pointer`}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-white text-xs transition-all duration-300 shadow-md ${cl.primaryBg} ${cl.primaryHoverBg} hover:shadow-lg cursor-pointer`}
           >
-            <Plus className="w-5 h-5" />
-            Emitir Comprobante CPE
+            <Plus className="w-4 h-4" />
+            Emitir Comprobante
           </button>
         </div>
       </div>
 
+      {/* KPI Stats Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Total Facturado</span>
+            <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/20 text-indigo-500">
+              <Receipt className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-black dark:text-white tracking-tight">
+              S/. {stats.totalEmitido.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Total Cobrado</span>
+            <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 text-emerald-500">
+              <CheckCircle className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400 tracking-tight">
+              S/. {stats.totalCobrado.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Por Cobrar</span>
+            <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/20 text-amber-500">
+              <Clock className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-amber-600 dark:text-amber-400 tracking-tight">
+              S/. {stats.totalPendiente.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Comprobantes</span>
+            <div className="p-2 rounded-lg bg-sky-50 dark:bg-sky-950/20 text-sky-500">
+              <FileText className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-black dark:text-white tracking-tight">
+              {stats.count} registros
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-sections of the vault: each one is its own page instead of stacking everything */}
+      <SectionTabs
+        value={bovedaSection}
+        onChange={setBovedaSection}
+        items={[
+          { id: 'comprobantes', label: 'Comprobantes', icon: FileText, badge: countPorValidar },
+          { id: 'sunat', label: 'Servicios SUNAT', icon: Building2 },
+          { id: 'asistencias', label: 'Asistencias por facturar', icon: CheckCircle, badge: pendingTeacherAttendances.length },
+          { id: 'accesos', label: 'Accesos y avisos', icon: Key },
+        ]}
+      />
+
+      {bovedaSection === 'comprobantes' && (
+        <>
+      {/* Pestañas de Navegación SUNAT: Por Validar (Falta validar) vs Facturas Validadas vs Todas */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900/40 p-2.5 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSunatListTab('por_validar');
+              setSelectedFacturaIds([]);
+            }}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              sunatListTab === 'por_validar'
+                ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-400/30'
+                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Falta Validar SUNAT</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
+              sunatListTab === 'por_validar'
+                ? 'bg-amber-600 text-white'
+                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+            }`}>
+              {countPorValidar}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSunatListTab('validadas');
+              setSelectedFacturaIds([]);
+            }}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              sunatListTab === 'validadas'
+                ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-400/30'
+                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Facturas Validadas SUNAT</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
+              sunatListTab === 'validadas'
+                ? 'bg-emerald-700 text-white'
+                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+            }`}>
+              {countValidadas}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSunatListTab('todas');
+              setSelectedFacturaIds([]);
+            }}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              sunatListTab === 'todas'
+                ? 'bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-400/30'
+                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Todas ({countTodas})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSunatListTab('anuladas');
+              setSelectedFacturaIds([]);
+            }}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              sunatListTab === 'anuladas'
+                ? 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-400/30'
+                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Anuladas ({countAnuladas})</span>
+          </button>
+        </div>
+
+        {/* Acción masiva en pestaña 'por_validar' */}
+        {sunatListTab === 'por_validar' && selectedFacturaIds.length > 0 && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isValidatingBulk}
+              onClick={handleValidarSeleccionadosSunat}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black shadow-sm transition-all cursor-pointer disabled:opacity-50"
+            >
+              {isValidatingBulk ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />}
+              Aprobar y Validar Seleccionados ({selectedFacturaIds.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedFacturaIds([])}
+              className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-zinc-300 text-xs font-bold transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Banner de Confirmación cuando se valida un comprobante */}
+      {validationSuccessNotice && (
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 rounded-2xl flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-200 animate-fadeIn shadow-xs">
+          <div className="flex items-center gap-2 font-bold">
+            <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{validationSuccessNotice}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {sunatListTab !== 'validadas' && (
+              <button
+                type="button"
+                onClick={() => setSunatListTab('validadas')}
+                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-black cursor-pointer shadow-xs"
+              >
+                Ver en Lista de Validados →
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setValidationSuccessNotice(null)}
+              className="p-1 text-emerald-600 hover:text-emerald-800 dark:text-emerald-300 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Filters and Search toolbar (con filtro por Año y Mes - por defecto este mes - y Exportación PDF) */}
+      <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm flex flex-col gap-3">
+        {/* Row 1: search + export */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="relative w-full sm:flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Buscar por Serie (B001, F001), DNI/RUC o nombre..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-white/10 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 text-black dark:text-white placeholder:text-gray-400"
+            />
+          </div>
+          {/* Botón Exportar PDF Filtrado */}
+          <button
+            type="button"
+            onClick={() => {
+              const mesNombre = filterMonth === 'todos' ? 'Todos los meses' : MONTH_LABELS[filterMonth] || filterMonth;
+              const anioNombre = filterYear === 'todos' ? 'Todos los años' : filterYear;
+              exportFacturasToPDF(filteredFacturas, {
+                titulo: 'REPORTE DE FACTURAS Y COMPROBANTES FILTRADOS - ADMINISTRACION',
+                periodoLabel: `${mesNombre} ${anioNombre}`,
+                filtroDetalle: `Pestaña: ${sunatListTab.toUpperCase()} | Tipo: ${filterTipo.toUpperCase()} | Estado: ${filterEstado.toUpperCase()}`
+              });
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition-all cursor-pointer"
+            title="Exportar en PDF las facturas filtradas actualmente"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar PDF ({filteredFacturas.length})
+          </button>
+        </div>
+
+        {/* Row 2: period and classification filters */}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-gray-100 dark:border-white/5">
+          <Filter className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+            {/* Filtro por Año */}
+            <div className="flex items-center gap-1.5 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-white/10 rounded-xl px-2.5 py-1.5">
+              <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+              <span className="text-[10px] font-bold uppercase text-gray-400">Año:</span>
+              <select
+                value={filterYear}
+                onChange={(e) => setFilterYear(e.target.value)}
+                className="bg-white text-black dark:bg-black dark:text-white px-2 py-0.5 rounded-md border border-gray-200 dark:border-zinc-700 text-xs font-mono font-bold focus:outline-none cursor-pointer"
+              >
+                <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos</option>
+                {availableYears.map(yr => (
+                  <option key={yr} value={yr} className="bg-white text-black dark:bg-black dark:text-white">{yr}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Filtro por Mes (Por defecto muestra de este mes) */}
+            <div className="flex items-center gap-1.5 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-white/10 rounded-xl px-2.5 py-1.5">
+              <span className="text-[10px] font-bold uppercase text-gray-400">Mes:</span>
+              <select
+                value={filterMonth}
+                onChange={(e) => setFilterMonth(e.target.value)}
+                className="bg-white text-black dark:bg-black dark:text-white px-2 py-0.5 rounded-md border border-gray-200 dark:border-zinc-700 text-xs font-bold focus:outline-none cursor-pointer"
+              >
+                <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos los meses</option>
+                {Object.entries(MONTH_LABELS).map(([num, label]) => (
+                  <option key={num} value={num} className="bg-white text-black dark:bg-black dark:text-white">{label}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Botón rápido para volver a Este Mes */}
+            {(filterYear !== String(new Date().getFullYear()) || filterMonth !== String(new Date().getMonth() + 1)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterYear(String(new Date().getFullYear()));
+                  setFilterMonth(String(new Date().getMonth() + 1));
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-300 text-xs font-bold cursor-pointer"
+              >
+                Este Mes
+              </button>
+            )}
+
+            <select
+              value={filterTipo}
+              onChange={(e) => setFilterTipo(e.target.value as any)}
+              className="bg-white text-black dark:bg-black dark:text-white border border-gray-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer font-bold"
+            >
+              <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos los Tipos</option>
+              <option value="estudiante" className="bg-white text-black dark:bg-black dark:text-white">Matrícula Estudiantes (B001 / F001 / NV01)</option>
+              <option value="profesor" className="bg-white text-black dark:bg-black dark:text-white">Salarios Docentes por Asistencia (E001 / LQ01)</option>
+            </select>
+
+            <select
+              value={filterEstado}
+              onChange={(e) => setFilterEstado(e.target.value as any)}
+              className="bg-white text-black dark:bg-black dark:text-white border border-gray-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer font-bold"
+            >
+              <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos los Estados</option>
+              <option value="emitida" className="bg-white text-black dark:bg-black dark:text-white">Emitida / Pendiente</option>
+              <option value="pagada" className="bg-white text-black dark:bg-black dark:text-white">Pagada / Cobrada</option>
+              <option value="anulada" className="bg-white text-black dark:bg-black dark:text-white">Anulada (Con Baja RA)</option>
+            </select>
+
+            <select
+              value={filterSunatValidadas}
+              onChange={(e) => setFilterSunatValidadas(e.target.value as any)}
+              className="bg-white text-black dark:bg-black dark:text-white border border-emerald-300 dark:border-emerald-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer font-bold"
+            >
+              <option value="todos">Validación SUNAT: Todas</option>
+              <option value="validadas_sunat">Solo Facturas Validadas por SUNAT (ACEPTADO)</option>
+              <option value="anuladas_baja">Anuladas con Baja RA en SUNAT</option>
+              <option value="control_interno">Notas Internas (Sin RUC)</option>
+            </select>
+        </div>
+      </div>
+
+      {/* Main invoices list table with PDF / XML / CDR downloads */}
+      <div className="bg-white dark:bg-slate-900/40 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50/50 dark:bg-slate-950/20 border-b border-gray-150 dark:border-white/10 text-[10px] font-black text-slate-850 dark:text-slate-100 uppercase tracking-widest">
+                {sunatListTab === 'por_validar' && (
+                  <th className="py-3 px-3 text-center w-8">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredFacturas.length > 0 &&
+                        filteredFacturas.every(f => selectedFacturaIds.includes(f.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedFacturaIds(filteredFacturas.map(f => f.id));
+                        } else {
+                          setSelectedFacturaIds([]);
+                        }
+                      }}
+                      className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      title="Seleccionar todos los comprobantes para validar"
+                    />
+                  </th>
+                )}
+                <th className="py-3 px-4">Serie / Correlativo</th>
+                <th className="py-3 px-4">Concepto & Afectación</th>
+                <th className="py-3 px-4">Receptor (DNI / RUC)</th>
+                <th className="py-3 px-4">Fecha / Hash CPE</th>
+                <th className="py-3 px-4 text-right">Importe Total</th>
+                <th className="py-3 px-4 text-center">Estado / SUNAT</th>
+                <th className="py-3 px-4 text-right">Documentos y Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-150 dark:divide-white/5">
+              {filteredFacturas.length > 0 ? (
+                filteredFacturas.map((factura, idx) => {
+                  const isStudent = factura.tipo === 'estudiante';
+                  const serieCorrelativo =
+                    factura.detalles?.serieCorrelativo ||
+                    (isStudent ? `B001-${String(idx + 1).padStart(6, '0')}` : `E001-${String(idx + 1).padStart(6, '0')}`);
+                  const docNum =
+                    factura.detalles?.docClienteNumero ||
+                    (isStudent ? factura.detalles?.dniEstudiante : factura.detalles?.dniDocente) ||
+                    '00000000';
+                  const hashShort = (factura.detalles?.hashCpe || generateCpeHash(factura.id)).slice(0, 14) + '...';
+                  const yaValidado = isFacturaValidada(factura);
+
+                  return (
+                    <tr 
+                      key={factura.id}
+                      className="hover:bg-slate-50/40 dark:hover:bg-slate-900/30 transition-colors text-xs text-slate-750 dark:text-slate-300"
+                    >
+                      {sunatListTab === 'por_validar' && (
+                        <td className="py-3.5 px-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedFacturaIds.includes(factura.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedFacturaIds(prev => [...prev, factura.id]);
+                              } else {
+                                setSelectedFacturaIds(prev => prev.filter(id => id !== factura.id));
+                              }
+                            }}
+                            className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                          />
+                        </td>
+                      )}
+
+                      <td className="py-3.5 px-4 font-bold tracking-tight">
+                        <div className="flex items-center gap-2">
+                          <QrCode className={`w-4 h-4 shrink-0 ${isStudent ? 'text-indigo-500' : 'text-teal-500'}`} />
+                          <div>
+                            <span className="font-mono font-black text-slate-900 dark:text-white block">
+                              {serieCorrelativo}
+                            </span>
+                            <span className="text-[10px] font-mono text-gray-400">
+                              RUC: {factura.detalles?.rucEmisor || sunatConfig.rucEmisor}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 max-w-xs">
+                        <div className="font-bold text-black dark:text-white truncate" title={factura.concepto}>
+                          {factura.concepto}
+                        </div>
+                        <div className="text-[10px] text-gray-500 dark:text-zinc-400 mt-0.5">
+                          <span>{isStudent ? 'Matrícula Estudiante' : 'Liquidación Asistencia Docente'}</span>
+                          <span className="mx-1">·</span>
+                          <span>
+                            {factura.detalles?.afectacionIgv === 'gravado'
+                              ? `Gravado IGV (S/. ${Number(factura.detalles?.igvMonto || 0).toFixed(2)})`
+                              : factura.detalles?.afectacionIgv === 'inafecto_rhe'
+                              ? 'RHE 4ta Categoría'
+                              : 'Exonerado IGV (Educación)'}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-black dark:text-white">
+                          {factura.detalles?.nombrePersona || 'Receptor General'}
+                        </div>
+                        <div className="text-[10px] font-mono text-gray-500 dark:text-zinc-400">
+                          {docNum.length === 11 ? 'RUC' : 'DNI'}: {docNum} · {factura.detalles?.condicionContribuyente || 'HABIDO'}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <div className="text-black dark:text-white font-mono text-[11px] font-bold">
+                          {new Date(factura.created_at).toLocaleDateString('es-PE', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric'
+                          })}
+                        </div>
+                        <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 font-bold" title={factura.detalles?.hashCpe}>
+                          Hash: {hashShort}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-black text-black dark:text-white text-sm">
+                        <span className="whitespace-nowrap">S/. {factura.monto.toFixed(2)}</span>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-center">
+                        <div className="flex flex-col items-center gap-0.5">
+                          {factura.estado === 'anulada' ? (
+                            <>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-md">
+                                <AlertTriangle className="w-3 h-3" />
+                                ANULADA
+                              </span>
+                              <span className="text-[9px] font-mono text-rose-500 font-bold">
+                                BAJA RA ENVIADA
+                              </span>
+                            </>
+                          ) : yaValidado ? (
+                            <>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-800 shadow-xs">
+                                <CheckCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                VALIDADO SUNAT
+                              </span>
+                              <span className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                                {factura.detalles?.ticketSunat ? `Ticket: ${factura.detalles.ticketSunat}` : 'CDR: ACEPTADO'}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60 px-2 py-0.5 rounded-md border border-amber-300 dark:border-amber-800">
+                                <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                                FALTA VALIDAR
+                              </span>
+                              <span className="text-[9px] font-mono text-amber-600 dark:text-amber-400 font-bold">
+                                PENDIENTE SUNAT
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="flex flex-col items-end gap-1.5">
+                          {/* Row 1: document downloads grouped as one segmented control */}
+                          <div className="inline-flex items-stretch rounded-lg border border-gray-200 dark:border-white/10 overflow-hidden text-[10px] font-mono font-bold">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadOffline(factura)}
+                              title="Descargar representación impresa PDF con QR SUNAT"
+                              className="px-2 py-1 flex items-center gap-1 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadXml(factura)}
+                              title="Descargar XML UBL 2.1 firmado"
+                              className="px-2 py-1 border-l border-gray-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                            >
+                              XML
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadCdr(factura)}
+                              title="Descargar constancia de recepción CDR de SUNAT"
+                              className="px-2 py-1 border-l border-gray-200 dark:border-white/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer"
+                            >
+                              CDR
+                            </button>
+                          </div>
+
+                          {/* Row 2: SUNAT status actions */}
+                          <div className="flex items-center justify-end gap-1">
+                            {factura.estado === 'emitida' && (
+                              <button
+                                type="button"
+                                onClick={() => updateFacturaStatus(factura.id, 'pagada')}
+                                title="Marcar como cobrado/pagado"
+                                className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 text-[10px] font-bold hover:bg-emerald-100 transition-colors cursor-pointer"
+                              >
+                                Cobrar
+                              </button>
+                            )}
+
+                            {yaValidado ? (
+                              <span
+                                title={`Comprobante validado ante SUNAT (Ticket: ${factura.detalles?.ticketSunat || 'VAL-SUNAT'})`}
+                                className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] font-black flex items-center gap-1 border border-emerald-200 dark:border-emerald-800"
+                              >
+                                <Check className="w-3 h-3" />
+                                Validado
+                              </span>
+                            ) : factura.estado !== 'anulada' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleValidarFacturaSunat(factura)}
+                                disabled={validatingId === factura.id}
+                                title="Validar comprobante en SUNAT y transferir a la lista de Validadas"
+                                className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[10px] font-black transition-all cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                              >
+                                {validatingId === factura.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <ShieldCheck className="w-3 h-3" />
+                                )}
+                                Validar
+                              </button>
+                            ) : null}
+
+                            {factura.estado !== 'anulada' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFacturaToBaja(factura);
+                                  setMotivoBajaInput('ERROR EN EMISIÓN O DATOS DEL RECEPTOR');
+                                }}
+                                title="Emitir Comunicación de Baja SUNAT (RA)"
+                                className="px-2 py-1 rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[10px] font-bold hover:bg-amber-100 transition-colors cursor-pointer"
+                              >
+                                Baja RA
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => deleteFactura(factura.id)}
+                                title="Eliminar registro anulado"
+                                aria-label="Eliminar registro anulado"
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400 hover:bg-rose-100 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={sunatListTab === 'por_validar' ? 8 : 7} className="py-10 text-center text-gray-400 dark:text-zinc-500 space-y-3">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      {sunatListTab === 'por_validar' ? (
+                        <>
+                          <CheckCircle className="w-8 h-8 text-emerald-500" />
+                          <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">
+                            ¡Excelente! No hay comprobantes pendientes de validar en este filtro.
+                          </p>
+                          <p className="text-[11px] text-gray-400">
+                            Todos los comprobantes correspondientes a este periodo ya están registrados en la lista de Validadas de SUNAT.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setSunatListTab('validadas')}
+                            className="px-3.5 py-1.5 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 rounded-xl text-xs font-bold hover:bg-emerald-100 transition-colors cursor-pointer"
+                          >
+                            Ver Facturas Validadas ({countValidadas}) →
+                          </button>
+                        </>
+                      ) : sunatListTab === 'validadas' ? (
+                        <>
+                          <ShieldCheck className="w-8 h-8 text-amber-500" />
+                          <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">
+                            Aún no hay comprobantes validados en el filtro seleccionado.
+                          </p>
+                          {countPorValidar > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setSunatListTab('por_validar')}
+                              className="px-3.5 py-1.5 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 rounded-xl text-xs font-bold hover:bg-amber-100 transition-colors cursor-pointer"
+                            >
+                              Ir a comprobantes que falta validar ({countPorValidar}) →
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-xs font-bold">
+                          No se encontraron comprobantes registrados en el mes/filtro seleccionado ({filterMonth === 'todos' ? 'Todos' : MONTH_LABELS[filterMonth]} {filterYear}).
+                        </p>
+                      )}
+                    </div>
+                    {facturas.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterYear('todos');
+                          setFilterMonth('todos');
+                          setFilterTipo('todos');
+                          setFilterEstado('todos');
+                          setFilterSunatValidadas('todos');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Restablecer todos los filtros (Ver todos los meses y años)
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+        </>
+      )}
+
+      {bovedaSection === 'sunat' && (
+        <>
       {/* SUNAT HYBRID OPERATIONS BAR (5 Official SUNAT API Capabilities integrated directly) */}
       <div className="bg-white dark:bg-slate-900/60 border border-gray-200 dark:border-white/10 rounded-2xl p-4 shadow-sm space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-gray-100 dark:border-white/10 pb-3">
@@ -1702,7 +2360,7 @@ export const BovedaFacturasView: React.FC = () => {
         </div>
 
         {/* Action Buttons for the 5 SUNAT API Services + Consulta de Facturas Validadas */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
           <button
             type="button"
             onClick={() => {
@@ -1794,67 +2452,11 @@ export const BovedaFacturasView: React.FC = () => {
         </div>
       </div>
 
-      {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Total Facturado</span>
-            <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/20 text-indigo-500">
-              <Receipt className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-black dark:text-white tracking-tight">
-              S/. {stats.totalEmitido.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Total Cobrado</span>
-            <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 text-emerald-500">
-              <CheckCircle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400 tracking-tight">
-              S/. {stats.totalCobrado.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Por Cobrar</span>
-            <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/20 text-amber-500">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-amber-600 dark:text-amber-400 tracking-tight">
-              S/. {stats.totalPendiente.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">Comprobantes</span>
-            <div className="p-2 rounded-lg bg-sky-50 dark:bg-sky-950/20 text-sky-500">
-              <FileText className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-black dark:text-white tracking-tight">
-              {stats.count} registros
-            </span>
-          </div>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* PANEL DE APROBACIÓN DE ASISTENCIAS REGISTRADAS POR PROFESORES (Genera Factura en Sistema + Factura Personal del Profesor) */}
-      {showApproveAttendancePanel && (
+      {bovedaSection === 'asistencias' && (
         <div className="bg-white dark:bg-slate-900/60 border border-emerald-200/80 dark:border-emerald-500/20 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-gray-100 dark:border-white/10 pb-3.5">
               <div className="flex items-start sm:items-center gap-3">
@@ -1934,7 +2536,7 @@ export const BovedaFacturasView: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => setShowApproveAttendancePanel(false)}
+                  onClick={() => setBovedaSection('comprobantes')}
                   className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-zinc-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   title="Ocultar panel de asistencias"
                 >
@@ -2100,582 +2702,8 @@ export const BovedaFacturasView: React.FC = () => {
         </div>
       )}
 
-      {/* Pestañas de Navegación SUNAT: Por Validar (Falta validar) vs Facturas Validadas vs Todas */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900/40 p-2.5 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setSunatListTab('por_validar');
-              setSelectedFacturaIds([]);
-            }}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
-              sunatListTab === 'por_validar'
-                ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-400/30'
-                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Falta Validar SUNAT</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
-              sunatListTab === 'por_validar'
-                ? 'bg-amber-600 text-white'
-                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-            }`}>
-              {countPorValidar}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSunatListTab('validadas');
-              setSelectedFacturaIds([]);
-            }}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
-              sunatListTab === 'validadas'
-                ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-400/30'
-                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Facturas Validadas SUNAT</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
-              sunatListTab === 'validadas'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-            }`}>
-              {countValidadas}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSunatListTab('todas');
-              setSelectedFacturaIds([]);
-            }}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
-              sunatListTab === 'todas'
-                ? 'bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-400/30'
-                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Todas ({countTodas})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSunatListTab('anuladas');
-              setSelectedFacturaIds([]);
-            }}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
-              sunatListTab === 'anuladas'
-                ? 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-400/30'
-                : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>Anuladas ({countAnuladas})</span>
-          </button>
-        </div>
-
-        {/* Acción masiva en pestaña 'por_validar' */}
-        {sunatListTab === 'por_validar' && selectedFacturaIds.length > 0 && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={isValidatingBulk}
-              onClick={handleValidarSeleccionadosSunat}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black shadow-sm transition-all cursor-pointer disabled:opacity-50"
-            >
-              {isValidatingBulk ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />}
-              Aprobar y Validar Seleccionados ({selectedFacturaIds.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedFacturaIds([])}
-              className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-zinc-300 text-xs font-bold transition-colors cursor-pointer"
-            >
-              Cancelar
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Banner de Confirmación cuando se valida un comprobante */}
-      {validationSuccessNotice && (
-        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 rounded-2xl flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-200 animate-fadeIn shadow-xs">
-          <div className="flex items-center gap-2 font-bold">
-            <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>{validationSuccessNotice}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {sunatListTab !== 'validadas' && (
-              <button
-                type="button"
-                onClick={() => setSunatListTab('validadas')}
-                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-black cursor-pointer shadow-xs"
-              >
-                Ver en Lista de Validados →
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setValidationSuccessNotice(null)}
-              className="p-1 text-emerald-600 hover:text-emerald-800 dark:text-emerald-300 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Filters and Search toolbar (con filtro por Año y Mes - por defecto este mes - y Exportación PDF) */}
-      <div className="bg-white dark:bg-slate-900/40 p-4 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm flex flex-col gap-3">
-        <div className="flex flex-col lg:flex-row items-center gap-3 justify-between">
-          <div className="relative w-full lg:max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Buscar por Serie (B001, F001), DNI/RUC o nombre..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-white/10 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 text-black dark:text-white placeholder:text-gray-400"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
-            {/* Filtro por Año */}
-            <div className="flex items-center gap-1.5 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-white/10 rounded-xl px-2.5 py-1.5">
-              <Calendar className="w-3.5 h-3.5 text-indigo-500" />
-              <span className="text-[10px] font-bold uppercase text-gray-400">Año:</span>
-              <select
-                value={filterYear}
-                onChange={(e) => setFilterYear(e.target.value)}
-                className="bg-white text-black dark:bg-black dark:text-white px-2 py-0.5 rounded-md border border-gray-200 dark:border-zinc-700 text-xs font-mono font-bold focus:outline-none cursor-pointer"
-              >
-                <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos</option>
-                {availableYears.map(yr => (
-                  <option key={yr} value={yr} className="bg-white text-black dark:bg-black dark:text-white">{yr}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Filtro por Mes (Por defecto muestra de este mes) */}
-            <div className="flex items-center gap-1.5 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-white/10 rounded-xl px-2.5 py-1.5">
-              <span className="text-[10px] font-bold uppercase text-gray-400">Mes:</span>
-              <select
-                value={filterMonth}
-                onChange={(e) => setFilterMonth(e.target.value)}
-                className="bg-white text-black dark:bg-black dark:text-white px-2 py-0.5 rounded-md border border-gray-200 dark:border-zinc-700 text-xs font-bold focus:outline-none cursor-pointer"
-              >
-                <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos los meses</option>
-                {Object.entries(MONTH_LABELS).map(([num, label]) => (
-                  <option key={num} value={num} className="bg-white text-black dark:bg-black dark:text-white">{label}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Botón rápido para volver a Este Mes */}
-            {(filterYear !== String(new Date().getFullYear()) || filterMonth !== String(new Date().getMonth() + 1)) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterYear(String(new Date().getFullYear()));
-                  setFilterMonth(String(new Date().getMonth() + 1));
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-300 text-xs font-bold cursor-pointer"
-              >
-                Este Mes
-              </button>
-            )}
-
-            <select
-              value={filterTipo}
-              onChange={(e) => setFilterTipo(e.target.value as any)}
-              className="bg-white text-black dark:bg-black dark:text-white border border-gray-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer font-bold"
-            >
-              <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos los Tipos</option>
-              <option value="estudiante" className="bg-white text-black dark:bg-black dark:text-white">Matrícula Estudiantes (B001 / F001 / NV01)</option>
-              <option value="profesor" className="bg-white text-black dark:bg-black dark:text-white">Salarios Docentes por Asistencia (E001 / LQ01)</option>
-            </select>
-
-            <select
-              value={filterEstado}
-              onChange={(e) => setFilterEstado(e.target.value as any)}
-              className="bg-white text-black dark:bg-black dark:text-white border border-gray-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer font-bold"
-            >
-              <option value="todos" className="bg-white text-black dark:bg-black dark:text-white">Todos los Estados</option>
-              <option value="emitida" className="bg-white text-black dark:bg-black dark:text-white">Emitida / Pendiente</option>
-              <option value="pagada" className="bg-white text-black dark:bg-black dark:text-white">Pagada / Cobrada</option>
-              <option value="anulada" className="bg-white text-black dark:bg-black dark:text-white">Anulada (Con Baja RA)</option>
-            </select>
-
-            <select
-              value={filterSunatValidadas}
-              onChange={(e) => setFilterSunatValidadas(e.target.value as any)}
-              className="bg-white text-black dark:bg-black dark:text-white border border-emerald-300 dark:border-emerald-700 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer font-bold"
-            >
-              <option value="todos">Validación SUNAT: Todas</option>
-              <option value="validadas_sunat">Solo Facturas Validadas por SUNAT (ACEPTADO)</option>
-              <option value="anuladas_baja">Anuladas con Baja RA en SUNAT</option>
-              <option value="control_interno">Notas Internas (Sin RUC)</option>
-            </select>
-
-            {/* Botón Exportar PDF Filtrado */}
-            <button
-              type="button"
-              onClick={() => {
-                const mesNombre = filterMonth === 'todos' ? 'Todos los meses' : MONTH_LABELS[filterMonth] || filterMonth;
-                const anioNombre = filterYear === 'todos' ? 'Todos los años' : filterYear;
-                exportFacturasToPDF(filteredFacturas, {
-                  titulo: 'REPORTE DE FACTURAS Y COMPROBANTES FILTRADOS - ADMINISTRACION',
-                  periodoLabel: `${mesNombre} ${anioNombre}`,
-                  filtroDetalle: `Pestaña: ${sunatListTab.toUpperCase()} | Tipo: ${filterTipo.toUpperCase()} | Estado: ${filterEstado.toUpperCase()}`
-                });
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition-all cursor-pointer"
-              title="Exportar en PDF las facturas filtradas actualmente"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Exportar PDF ({filteredFacturas.length})
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Main invoices list table with PDF / XML / CDR downloads */}
-      <div className="bg-white dark:bg-slate-900/40 rounded-2xl border border-gray-150 dark:border-white/10 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50/50 dark:bg-slate-950/20 border-b border-gray-150 dark:border-white/10 text-[10px] font-black text-slate-850 dark:text-slate-100 uppercase tracking-widest">
-                {sunatListTab === 'por_validar' && (
-                  <th className="py-3 px-3 text-center w-8">
-                    <input
-                      type="checkbox"
-                      checked={
-                        filteredFacturas.length > 0 &&
-                        filteredFacturas.every(f => selectedFacturaIds.includes(f.id))
-                      }
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedFacturaIds(filteredFacturas.map(f => f.id));
-                        } else {
-                          setSelectedFacturaIds([]);
-                        }
-                      }}
-                      className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                      title="Seleccionar todos los comprobantes para validar"
-                    />
-                  </th>
-                )}
-                <th className="py-3 px-4">Serie / Correlativo</th>
-                <th className="py-3 px-4">Concepto & Afectación</th>
-                <th className="py-3 px-4">Receptor (DNI / RUC)</th>
-                <th className="py-3 px-4">Fecha / Hash CPE</th>
-                <th className="py-3 px-4 text-right">Importe Total</th>
-                <th className="py-3 px-4 text-center">Estado / SUNAT</th>
-                <th className="py-3 px-4 text-right">Descargas (PDF · XML · CDR) & Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-150 dark:divide-white/5">
-              {filteredFacturas.length > 0 ? (
-                filteredFacturas.map((factura, idx) => {
-                  const isStudent = factura.tipo === 'estudiante';
-                  const serieCorrelativo =
-                    factura.detalles?.serieCorrelativo ||
-                    (isStudent ? `B001-${String(idx + 1).padStart(6, '0')}` : `E001-${String(idx + 1).padStart(6, '0')}`);
-                  const docNum =
-                    factura.detalles?.docClienteNumero ||
-                    (isStudent ? factura.detalles?.dniEstudiante : factura.detalles?.dniDocente) ||
-                    '00000000';
-                  const hashShort = (factura.detalles?.hashCpe || generateCpeHash(factura.id)).slice(0, 14) + '...';
-                  const yaValidado = isFacturaValidada(factura);
-
-                  return (
-                    <tr 
-                      key={factura.id}
-                      className="hover:bg-slate-50/40 dark:hover:bg-slate-900/30 transition-colors text-xs text-slate-750 dark:text-slate-300"
-                    >
-                      {sunatListTab === 'por_validar' && (
-                        <td className="py-3.5 px-3 text-center">
-                          <input
-                            type="checkbox"
-                            checked={selectedFacturaIds.includes(factura.id)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedFacturaIds(prev => [...prev, factura.id]);
-                              } else {
-                                setSelectedFacturaIds(prev => prev.filter(id => id !== factura.id));
-                              }
-                            }}
-                            className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                          />
-                        </td>
-                      )}
-
-                      <td className="py-3.5 px-4 font-bold tracking-tight">
-                        <div className="flex items-center gap-2">
-                          <QrCode className={`w-4 h-4 shrink-0 ${isStudent ? 'text-indigo-500' : 'text-teal-500'}`} />
-                          <div>
-                            <span className="font-mono font-black text-slate-900 dark:text-white block">
-                              {serieCorrelativo}
-                            </span>
-                            <span className="text-[10px] font-mono text-gray-400">
-                              RUC: {factura.detalles?.rucEmisor || sunatConfig.rucEmisor}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 max-w-xs">
-                        <div className="font-bold text-black dark:text-white truncate" title={factura.concepto}>
-                          {factura.concepto}
-                        </div>
-                        <div className="text-[10px] text-gray-500 dark:text-zinc-400 mt-0.5">
-                          <span>{isStudent ? 'Matrícula Estudiante' : 'Liquidación Asistencia Docente'}</span>
-                          <span className="mx-1">·</span>
-                          <span>
-                            {factura.detalles?.afectacionIgv === 'gravado'
-                              ? `Gravado IGV (S/. ${Number(factura.detalles?.igvMonto || 0).toFixed(2)})`
-                              : factura.detalles?.afectacionIgv === 'inafecto_rhe'
-                              ? 'RHE 4ta Categoría'
-                              : 'Exonerado IGV (Educación)'}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-black dark:text-white">
-                          {factura.detalles?.nombrePersona || 'Receptor General'}
-                        </div>
-                        <div className="text-[10px] font-mono text-gray-500 dark:text-zinc-400">
-                          {docNum.length === 11 ? 'RUC' : 'DNI'}: {docNum} · {factura.detalles?.condicionContribuyente || 'HABIDO'}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="text-black dark:text-white font-mono text-[11px] font-bold">
-                          {new Date(factura.created_at).toLocaleDateString('es-PE', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            year: 'numeric'
-                          })}
-                        </div>
-                        <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 font-bold" title={factura.detalles?.hashCpe}>
-                          Hash: {hashShort}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-black text-black dark:text-white text-sm">
-                        S/. {factura.monto.toFixed(2)}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-center">
-                        <div className="flex flex-col items-center gap-0.5">
-                          {factura.estado === 'anulada' ? (
-                            <>
-                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-md">
-                                <AlertTriangle className="w-3 h-3" />
-                                ANULADA
-                              </span>
-                              <span className="text-[9px] font-mono text-rose-500 font-bold">
-                                BAJA RA ENVIADA
-                              </span>
-                            </>
-                          ) : yaValidado ? (
-                            <>
-                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-800 shadow-xs">
-                                <CheckCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                VALIDADO SUNAT
-                              </span>
-                              <span className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-                                {factura.detalles?.ticketSunat ? `Ticket: ${factura.detalles.ticketSunat}` : 'CDR: ACEPTADO'}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60 px-2 py-0.5 rounded-md border border-amber-300 dark:border-amber-800">
-                                <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                                FALTA VALIDAR
-                              </span>
-                              <span className="text-[9px] font-mono text-amber-600 dark:text-amber-400 font-bold">
-                                PENDIENTE SUNAT
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          {factura.estado === 'emitida' && (
-                            <button
-                              type="button"
-                              onClick={() => updateFacturaStatus(factura.id, 'pagada')}
-                              title="Marcar como cobrado/pagado"
-                              className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 text-[10px] font-bold hover:bg-emerald-100 transition-colors cursor-pointer"
-                            >
-                              Cobrar
-                            </button>
-                          )}
-
-                          {/* PDF Download with SUNAT QR */}
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadOffline(factura)}
-                            title="Descargar Representación Impresa PDF con QR SUNAT"
-                            className="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 text-[10px] font-mono font-bold hover:bg-indigo-100 transition-colors cursor-pointer flex items-center gap-1"
-                          >
-                            <Download className="w-3 h-3" />
-                            PDF
-                          </button>
-
-                          {/* XML UBL 2.1 Download */}
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadXml(factura)}
-                            title="Descargar XML UBL 2.1 firmado"
-                            className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 text-[10px] font-mono font-bold hover:bg-slate-200 transition-colors cursor-pointer"
-                          >
-                            XML
-                          </button>
-
-                          {/* CDR SUNAT Download */}
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadCdr(factura)}
-                            title="Descargar Constancia de Recepción CDR de SUNAT"
-                            className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] font-mono font-bold hover:bg-emerald-100 transition-colors cursor-pointer"
-                          >
-                            CDR
-                          </button>
-
-                          {/* Estado de Validación SUNAT & Botón Validar */}
-                          {yaValidado ? (
-                            <span 
-                              title={`Comprobante validado ante SUNAT (Ticket: ${factura.detalles?.ticketSunat || 'VAL-SUNAT'})`}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] font-black flex items-center gap-1 border border-emerald-200 dark:border-emerald-800 shadow-xs"
-                            >
-                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                              Validado
-                            </span>
-                          ) : factura.estado !== 'anulada' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleValidarFacturaSunat(factura)}
-                              disabled={validatingId === factura.id}
-                              title="Validar comprobante en SUNAT y transferir a la lista de Validadas"
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[10px] font-black transition-all cursor-pointer flex items-center gap-1 shadow-xs disabled:opacity-50"
-                            >
-                              {validatingId === factura.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                              )}
-                              Validar SUNAT
-                            </button>
-                          ) : null}
-
-                          {/* Comunicación de Baja (RA) / Delete */}
-                          {factura.estado !== 'anulada' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFacturaToBaja(factura);
-                                setMotivoBajaInput('ERROR EN EMISIÓN O DATOS DEL RECEPTOR');
-                              }}
-                              title="Emitir Comunicación de Baja SUNAT (RA)"
-                              className="px-2 py-1 rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[10px] font-bold hover:bg-amber-100 transition-colors cursor-pointer"
-                            >
-                              Baja RA
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => deleteFactura(factura.id)}
-                              title="Eliminar registro anulado"
-                              className="p-1.5 rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400 hover:bg-rose-100 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={sunatListTab === 'por_validar' ? 8 : 7} className="py-10 text-center text-gray-400 dark:text-zinc-500 space-y-3">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      {sunatListTab === 'por_validar' ? (
-                        <>
-                          <CheckCircle className="w-8 h-8 text-emerald-500" />
-                          <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">
-                            ¡Excelente! No hay comprobantes pendientes de validar en este filtro.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            Todos los comprobantes correspondientes a este periodo ya están registrados en la lista de Validadas de SUNAT.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setSunatListTab('validadas')}
-                            className="px-3.5 py-1.5 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 rounded-xl text-xs font-bold hover:bg-emerald-100 transition-colors cursor-pointer"
-                          >
-                            Ver Facturas Validadas ({countValidadas}) →
-                          </button>
-                        </>
-                      ) : sunatListTab === 'validadas' ? (
-                        <>
-                          <ShieldCheck className="w-8 h-8 text-amber-500" />
-                          <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">
-                            Aún no hay comprobantes validados en el filtro seleccionado.
-                          </p>
-                          {countPorValidar > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setSunatListTab('por_validar')}
-                              className="px-3.5 py-1.5 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 rounded-xl text-xs font-bold hover:bg-amber-100 transition-colors cursor-pointer"
-                            >
-                              Ir a comprobantes que falta validar ({countPorValidar}) →
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <p className="text-xs font-bold">
-                          No se encontraron comprobantes registrados en el mes/filtro seleccionado ({filterMonth === 'todos' ? 'Todos' : MONTH_LABELS[filterMonth]} {filterYear}).
-                        </p>
-                      )}
-                    </div>
-                    {facturas.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFilterYear('todos');
-                          setFilterMonth('todos');
-                          setFilterTipo('todos');
-                          setFilterEstado('todos');
-                          setFilterSunatValidadas('todos');
-                        }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        Restablecer todos los filtros (Ver todos los meses y años)
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
+      {bovedaSection === 'accesos' && (
+        <>
       {/* MODULE: CÓDIGOS DE ACCESO DE LA BÓVEDA & NOTIFICACIONES PUSH */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* CARD 1: CÓDIGOS DE ACCESO DE BÓVEDA */}
@@ -2826,6 +2854,9 @@ export const BovedaFacturasView: React.FC = () => {
           </form>
         </div>
       </div>
+
+        </>
+      )}
 
       {/* =====================================================================
           MODAL 1: EMISIÓN DE COMPROBANTE ELECTRÓNICO SUNAT (MATRÍCULA / DOCENTE)
