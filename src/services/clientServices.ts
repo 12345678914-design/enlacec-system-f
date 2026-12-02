@@ -4,6 +4,15 @@
  */
 
 import { envConfig, getEffectiveGroqApiKey } from '../config/envConfig';
+import {
+  buildSafeAiContext,
+  getAiGuardInstruction,
+  resolveAiRole,
+  isAdminOnlyTopic,
+  isAiActionAllowed,
+  redactSecrets,
+  DOCENTE_RESTRICTED_REPLY
+} from '../lib/aiSecurity';
 
 // ============================================================================
 // 1. GROQ AI CLIENT CHAT & INTERNAL ENGINE (VITE_GROQ_API_KEY)
@@ -137,7 +146,12 @@ export function generateInternalSmartChatResponse(
   const balance: number = Number(systemContext?.balance ?? 0);
   const newsList: any[] = Array.isArray(systemContext?.news) ? systemContext.news : [];
   const userName = systemContext?.currentUser?.name || 'Director / Docente';
-  const userRole = systemContext?.currentUser?.role || systemContext?.currentUser?.rol || 'admin';
+  const userRole = resolveAiRole(systemContext?.currentUser);
+
+  // 0. Teachers cannot query administrative topics through the offline engine either
+  if (userRole !== 'admin' && isAdminOnlyTopic(cleanMsg) && !cleanMsg.includes('[Directiva:')) {
+    return { text: DOCENTE_RESTRICTED_REPLY, action: null };
+  }
 
   // 1. Check if this is an AISystemReview audit request
   if (lower.includes('auditoría detallada') || lower.includes('diagnostico general') || lower.includes('diagnóstico general')) {
@@ -336,7 +350,7 @@ El sistema educativo **ENLACEC** registra actualmente un balance operativo en ca
   }
 
   if (lower.includes('docente') || lower.includes('profesor') || lower.includes('maestro') || lower.includes('asistencia')) {
-    const sampleTeachers = teachers.slice(0, 5).map(t => `* **${t.name}** — Especialidad: *${t.subject || 'General'}* · Tarifa/Salario: **S/. ${t.salary || 0}** (${t.paymentStatus === 'paid' ? 'Pagado' : 'Pendiente'})`).join('\n');
+    const sampleTeachers = teachers.slice(0, 5).map(t => `* **${t.name}** — Especialidad: *${t.subject || t.especialidad || 'General'}*${userRole === 'admin' ? ` · Tarifa/Salario: **S/. ${t.salary || 0}** (${t.paymentStatus === 'paid' ? 'Pagado' : 'Pendiente'})` : ''}`).join('\n');
 
     return {
       text: `### 👨‍🏫 Planta Docente y Control de Asistencias\n\nContamos con **${teachers.length} docentes** activos en la institución:\n\n${sampleTeachers || '* Sin docentes registrados.'}\n\nRecuerda que cuando un profesor registra su asistencia, **Administración** puede aprobarla desde **Bóveda de Facturas → Aprobar Asistencias** o desde **Docentes**, lo cual genera automáticamente el Recibo por Honorarios Electrónico (\`E001\`) tanto en el sistema como en **Mis Facturas** del profesor.`,
@@ -344,7 +358,7 @@ El sistema educativo **ENLACEC** registra actualmente un balance operativo en ca
     };
   }
 
-  if (lower.includes('finanza') || lower.includes('balance') || lower.includes('caja') || lower.includes('saldo') || lower.includes('dinero') || lower.includes('ingreso') || lower.includes('egreso')) {
+  if (userRole === 'admin' && (lower.includes('finanza') || lower.includes('balance') || lower.includes('caja') || lower.includes('saldo') || lower.includes('dinero') || lower.includes('ingreso') || lower.includes('egreso'))) {
     return {
       text: `### 💰 Balance Financiero y Caja Escolar\n\n* **Saldo Neto Actual en Caja**: **S/. ${balance.toLocaleString('es-PE', { minimumFractionDigits: 2 })}**\n* **Estudiantes Matriculados**: **${students.length}**\n* **Docentes en Nómina**: **${teachers.length}**\n\nEn el módulo **Finanzas** puedes filtrar los movimientos por **Mes** (en el selector junto a *Este Mes*), por **Tipo de Movimiento** (*Ingresos* / *Egresos*), por **Categoría** o buscar por concepto.`,
       action: null
@@ -388,7 +402,7 @@ El sistema educativo **ENLACEC** registra actualmente un balance operativo en ca
 
   // Default rich educational & administrative response
   return {
-    text: `### 🤖 Respuesta de Tesla AI — ENLACEC (${userRole === 'admin' ? 'Modo Dirección' : 'Modo Docente'})\n\n¡Hola **${userName}**! He procesado tu consulta: *"${cleanMsg}"*.\n\n**Estado en tiempo real de la institución:**\n* **Estudiantes activos**: **${students.length}** alumnos registrados.\n* **Planta docente**: **${teachers.length}** profesores asignados.\n* **Balance en Tesorería**: **S/. ${balance.toLocaleString('es-PE', { minimumFractionDigits: 2 })}**.\n\n¿En qué área específica deseas que profundice o ejecute una acción automática (Matrícula por DNI, Aprobación de Asistencias y Facturas SUNAT, Finanzas por Mes o Simuladores de Pizarra Científica)?`,
+    text: `### 🤖 Respuesta de Tesla AI — ENLACEC (${userRole === 'admin' ? 'Modo Dirección' : 'Modo Docente'})\n\n¡Hola **${userName}**! He procesado tu consulta: *"${cleanMsg}"*.\n\n**Estado en tiempo real de la institución:**\n* **Estudiantes activos**: **${students.length}** alumnos registrados.\n* **Planta docente**: **${teachers.length}** profesores asignados.\n${userRole === 'admin' ? `* **Balance en Tesorería**: **S/. ${balance.toLocaleString('es-PE', { minimumFractionDigits: 2 })}**.\n` : ''}\n¿En qué área específica deseas que profundice o ejecute una acción automática (Matrícula por DNI, Aprobación de Asistencias y Facturas SUNAT, Finanzas por Mes o Simuladores de Pizarra Científica)?`,
     action: null
   };
 }
@@ -396,16 +410,24 @@ El sistema educativo **ENLACEC** registra actualmente un balance operativo en ca
 export async function callGroqAIChatClient(
   message: string,
   history: any[] = [],
-  systemContext?: any
+  rawSystemContext?: any
 ): Promise<ChatResponse> {
+  // Role-based filtering: secrets are always removed; teachers only get their own data
+  const systemContext = rawSystemContext ? buildSafeAiContext(rawSystemContext) : undefined;
+  const aiRole = resolveAiRole(systemContext?.currentUser);
+  const guardInstruction = getAiGuardInstruction(aiRole);
+  const finalize = (resp: ChatResponse): ChatResponse => ({
+    text: redactSecrets(resp.text),
+    action: resp.action && isAiActionAllowed(resp.action.type, aiRole) ? resp.action : null
+  });
+
   const groqKey = getEffectiveGroqApiKey();
   const isAuditPrompt =
     message.toLowerCase().includes('auditoría detallada') ||
     message.toLowerCase().includes('diagnostico general') ||
     message.toLowerCase().includes('diagnóstico general');
 
-  const userRole = systemContext?.currentUser?.role || systemContext?.currentUser?.rol || 'docente';
-  const isUserAdmin = userRole === 'admin';
+  const isUserAdmin = aiRole === 'admin';
 
   let roleRouteKnowledge = '';
   if (isUserAdmin) {
@@ -459,17 +481,16 @@ export async function callGroqAIChatClient(
       ? systemContext.students.slice(0, 25).map((s: any) => ({
           id: s.id,
           nombre: s.nombre || s.name,
-          dni: s.dni,
-          grado: s.grado || s.grade,
-          balance: s.balance
+          ...(isUserAdmin ? { dni: s.dni, balance: s.balance } : {}),
+          grado: s.grado || s.grade
         }))
       : [];
     const compactTeachers = Array.isArray(systemContext.teachers)
       ? systemContext.teachers.slice(0, 25).map((t: any) => ({
           id: t.id,
           nombre: t.name || t.nombre,
-          materia: t.subject || t.materia,
-          paymentStatus: t.paymentStatus
+          materia: t.subject || t.materia || t.especialidad,
+          ...(isUserAdmin ? { paymentStatus: t.paymentStatus } : {})
         }))
       : [];
 
@@ -477,7 +498,8 @@ export async function callGroqAIChatClient(
       `\n=== CONTEXTO EN TIEMPO REAL DEL SISTEMA EDUCATIVO ===\n` +
       `- Alumnos Registrados (${systemContext.students?.length || 0} total): ${JSON.stringify(compactStudents)}\n` +
       `- Docentes Registrados (${systemContext.teachers?.length || 0} total): ${JSON.stringify(compactTeachers)}\n` +
-      `- Balance Financiero Escolar Actual: S/. ${systemContext.balance !== undefined ? systemContext.balance : 'N/A'}\n` +
+      (isUserAdmin ? `- Balance Financiero Escolar Actual: S/. ${systemContext.balance !== undefined ? systemContext.balance : 'N/A'}\n` : '') +
+      (!isUserAdmin && Array.isArray(systemContext.attendance) ? `- Mis asistencias registradas: ${systemContext.attendance.length}\n` : '') +
       `- Usuario actual: ${JSON.stringify(systemContext.currentUser || {})}\n` +
       `======================================================\n`;
   }
@@ -486,8 +508,8 @@ export async function callGroqAIChatClient(
     {
       role: 'system',
       content: isAuditPrompt
-        ? 'Eres el auditor inteligente de la institución educativa ENLACEC. Responde en español con formato Markdown claro.'
-        : systemInstruction + '\nIMPORTANTE: Devuelve un objeto JSON válido con las claves "text" y "action".'
+        ? 'Eres el auditor inteligente de la institución educativa ENLACEC. Responde en español con formato Markdown claro.' + guardInstruction
+        : systemInstruction + guardInstruction + '\nIMPORTANTE: Devuelve un objeto JSON válido con las claves "text" y "action".'
     }
   ];
 
@@ -512,7 +534,7 @@ export async function callGroqAIChatClient(
   if (groqKey) {
     const rawOutput = await callGroqApiWithRetry(groqKey, messagesPayload, !isAuditPrompt);
     if (rawOutput) {
-      return isAuditPrompt ? { text: rawOutput, action: null } : parseGroqJsonOrText(rawOutput);
+      return finalize(isAuditPrompt ? { text: rawOutput, action: null } : parseGroqJsonOrText(rawOutput));
     }
   }
 
@@ -530,10 +552,10 @@ export async function callGroqAIChatClient(
     if (apiResp.ok) {
       const apiData = await apiResp.json();
       if (apiData && typeof apiData.text === 'string' && apiData.text.trim()) {
-        return {
+        return finalize({
           text: apiData.text,
           action: apiData.action || null
-        };
+        });
       }
     }
   } catch (err) {
@@ -541,7 +563,7 @@ export async function callGroqAIChatClient(
   }
 
   // 3. Guaranteed Internal Smart AI Engine response (never fails or complains about missing key)
-  return generateInternalSmartChatResponse(message, history, systemContext);
+  return finalize(generateInternalSmartChatResponse(message, history, systemContext));
 }
 
 // ============================================================================

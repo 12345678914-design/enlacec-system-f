@@ -59,7 +59,6 @@ import { motion, AnimatePresence } from 'motion/react';
 
 // Heavy modules are code-split and only downloaded when needed
 const AIBoardSandbox = lazy(() => import('../AIBoardSandbox').then(m => ({ default: m.AIBoardSandbox })));
-const AISystemReview = lazy(() => import('../AISystemReview').then(m => ({ default: m.AISystemReview })));
 const TeslaAIChatView = lazy(() => import('./TeslaAIChatView').then(m => ({ default: m.TeslaAIChatView })));
 const NewsAnnouncementsView = lazy(() => import('./NewsAnnouncementsView').then(m => ({ default: m.NewsAnnouncementsView })));
 const VercelEnvConfigCard = lazy(() => import('../VercelEnvConfigCard').then(m => ({ default: m.VercelEnvConfigCard })));
@@ -603,17 +602,7 @@ export const DocenteDashboard: React.FC<DocenteDashboardProps> = ({ activeTab, o
 
         </div>
 
-        {/* EnlaceC AI system auditor: folded by default, loads on demand */}
-        <Collapsible
-          storageKey="edu_docente_auditor_open"
-          icon={<Sparkles className="w-4 h-4" />}
-          title="Revisión Inteligente • TESLA AI"
-          subtitle="Pendientes, ausencias y pagos analizados por IA"
-        >
-          <Suspense fallback={<PanelFallback label="Cargando auditor..." />}>
-            <AISystemReview />
-          </Suspense>
-        </Collapsible>
+        {/* The school-wide AI audit (debts, payroll, cash) is admin-only and is not shown to teachers */}
 
       </div>
     );

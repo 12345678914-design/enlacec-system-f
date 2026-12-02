@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from "react";
+import { isAiActionAllowed, resolveAiRole } from "../lib/aiSecurity";
 import { useApp } from "../context/AppContext";
 import { getThemeClasses } from "../lib/themeUtils";
 import { callGroqAIChatClient } from "../services/clientServices";
@@ -398,6 +399,11 @@ export const ChatBotWidget: React.FC = () => {
   const handleExecuteAction = async (msgId: string, action: any) => {
     try {
       const { type, payload } = action;
+      // Role guard: teachers cannot trigger administrative changes through the AI
+      if (!isAiActionAllowed(type, resolveAiRole(currentUser))) {
+        alert("Acción no permitida para tu perfil. Solo la Dirección puede modificar estudiantes, docentes, finanzas o comunicados.");
+        return;
+      }
 
       switch (type) {
         case "ADD_STUDENT": addStudent(payload); break;

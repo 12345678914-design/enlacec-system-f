@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 
 export const AISystemReview: React.FC = () => {
-  const { students, teachers, resources, balance, theme } = useApp();
+  const { students, teachers, resources, balance, theme, currentUser } = useApp();
   const cl = getThemeClasses(theme.accentColor);
 
   const [diagnosticRun, setDiagnosticRun] = useState(false);
@@ -164,7 +164,7 @@ export const AISystemReview: React.FC = () => {
       const result = await callGroqAIChatClient(
         systemOverviewPrompt,
         [],
-        { role: 'admin', currentUser: { role: 'admin' } }
+        { currentUser }
       );
 
       if (result && result.text) {
@@ -247,6 +247,9 @@ Te recomendamos agendar una reunión con los apoderados de los alumnos con inasi
       </div>
     );
   };
+
+  // School-wide audit (debts, payroll, cash) is reserved for the administration
+  if (currentUser?.role !== 'admin') return null;
 
   return (
     <div id="ai-system-review-applet-card" className="bg-white dark:bg-zinc-900 border border-gray-150 dark:border-zinc-800 rounded-3xl p-5 shadow-sm space-y-6">
