@@ -94,6 +94,8 @@ interface AppContextType {
   clearNotifications: () => void;
   errorLogs?: string[];
   supabaseStatus?: 'connected' | 'disconnected' | 'loading' | 'error';
+  /** Progress of the paged student download: rows received so far and whether it finished. */
+  studentsLoadState: { loaded: number; done: boolean };
   uploadProgress: {
     isOpen: boolean;
     progress: number;
@@ -782,6 +784,35 @@ export const splitFullNameParts = (
   return { nombre: words[0] || '', apellido: '' };
 };
 
+// --- PAGED DOWNLOAD ---
+// PostgREST returns at most 1000 rows per request (Supabase default "max rows"), so a plain
+// select('*') silently truncates big tables. This reads the table in fixed-size pages.
+const DB_PAGE_SIZE = 1000;
+
+export async function fetchAllRows(
+  table: string,
+  opts: { orderBy?: string[]; ascending?: boolean; onChunk?: (chunk: any[], all: any[]) => void } = {}
+): Promise<{ data: any[] | null; error: any }> {
+  const all: any[] = [];
+  // The ordering must be unique, otherwise rows with equal values can repeat or be skipped between pages
+  const orderBy = opts.orderBy?.length ? opts.orderBy : ['id'];
+  for (let from = 0; ; from += DB_PAGE_SIZE) {
+    let query = supabase.from(table).select('*');
+    for (const column of orderBy) query = query.order(column, { ascending: opts.ascending ?? true });
+    const { data, error } = await query.range(from, from + DB_PAGE_SIZE - 1);
+    if (error) {
+      if (all.length === 0) return { data: null, error };
+      console.warn(`⚠️ [SISTEMA-LOG] Lectura paginada de '${table}' interrumpida tras ${all.length} filas:`, error.message || error);
+      break;
+    }
+    if (!data || data.length === 0) break;
+    all.push(...data);
+    opts.onChunk?.(data, all);
+    if (data.length < DB_PAGE_SIZE) break;
+  }
+  return { data: all, error: null };
+}
+
 const mapStudentFromDb = (row: any): Student => {
   const { nombre, apellido } = splitFullNameParts(row.name, row.nombre, row.apellido);
   return {
@@ -810,36 +841,6 @@ const mapStudentFromDb = (row: any): Student => {
     status: (row.status || (row.estado ? 'active' : 'inactive')) as 'active' | 'inactive',
     servicioId: row.servicio_id || row.servicioId || undefined,
     dni: row.dni || ''
-  };
-};
-
-const mapStudentToDb = (s: Student) => {
-  const exactNombre = s.nombre ? s.nombre.trim() : splitFullNameParts(s.name).nombre;
-  const exactApellido = s.apellido !== undefined && s.apellido !== null && s.apellido.trim() !== ''
-    ? s.apellido.trim()
-    : (s.nombre ? '' : splitFullNameParts(s.name).apellido);
-  return {
-    id: s.id,
-    nombre: exactNombre || null,
-    apellido: exactApellido || null,
-    contacto: s.contacto ? Number(String(s.contacto).replace(/\D/g, '').slice(-9)) || null : null,
-    grado: s.grado ? Number(s.grado) : null,
-    nivel: s.nivel || null,
-    observacion: s.observacion || null,
-    estado: s.estado !== undefined ? !!s.estado : true,
-    created_at: s.created_at || new Date().toISOString(),
-    servicio_id: s.servicioId || null,
-    dni: s.dni ? String(s.dni).trim() : null,
-    name: `${exactNombre} ${exactApellido}`.trim() || s.name || '',
-    email: s.email || null,
-    grade: s.grade || (s.grado ? `${s.grado}° Grado` : null),
-    section: s.section || null,
-    parent_name: s.parentName || null,
-    parent_phone: s.parentPhone || null,
-    balance: s.balance !== undefined ? s.balance : 0,
-    attendance_rate: s.attendanceRate !== undefined ? s.attendanceRate : 95,
-    avatar_url: s.avatarUrl && s.avatarUrl.trim() !== '' ? s.avatarUrl : null,
-    status: s.estado !== false ? 'active' : 'inactive'
   };
 };
 
@@ -1103,6 +1104,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Diagnostics states
   const [errorLogs, setErrorLogs] = useState<string[]>([]);
   const [supabaseStatus, setSupabaseStatus] = useState<'connected' | 'disconnected' | 'loading' | 'error'>('loading');
+  const [studentsLoadState, setStudentsLoadState] = useState<{ loaded: number; done: boolean }>({ loaded: 0, done: false });
 
   // Data states
   const [students, setStudents] = useState<Student[]>(() => {
@@ -1352,11 +1354,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     console.log("%c🚀 [SISTEMA] Iniciando carga y sincronización de base de datos...", "color: #6366f1; font-weight: bold; font-size: 13px; text-decoration: underline;");
     let hasAnySupabaseSuccess = false;
 
-    // 1. Students (estudiantes / students)
+    // 1. Students (tabla 'estudiantes'), downloaded in pages and shown progressively
     let studentsLoadedFromSupabase = false;
     console.log("📂 [SISTEMA-LOG] Cargando tabla: Estudiantes...");
+    setStudentsLoadState({ loaded: 0, done: false });
     try {
-      const { data, error } = await supabase.from('estudiantes').select('*');
+      const { data, error } = await fetchAllRows('estudiantes', {
+        orderBy: ['created_at', 'id'],
+        ascending: false,
+        onChunk: (_chunk, all) => {
+          // First page is rendered right away; later pages are appended as they arrive
+          setStudents(all.map(mapStudentFromDb));
+          setStudentsLoadState({ loaded: all.length, done: false });
+        }
+      });
       if (!error && data) {
         const mapped = data.map(mapStudentFromDb);
         setStudents(mapped);
@@ -1369,22 +1380,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.warn("⚠️ [SISTEMA-LOG] 'estudiantes' no accesible en Supabase:", err);
     }
 
-    if (!studentsLoadedFromSupabase) {
-      try {
-        const { data, error } = await supabase.from('students').select('*');
-        if (!error && data) {
-          const mapped = data.map(mapStudentFromDb);
-          setStudents(mapped);
-          tempStudents = mapped;
-          studentsLoadedFromSupabase = true;
-          hasAnySupabaseSuccess = true;
-          console.log("✅ [SISTEMA-LOG] Tabla 'students' cargada exitosamente de Supabase. Registros:", data.length);
-        }
-      } catch (err) {
-        console.warn("⚠️ [SISTEMA-LOG] 'students' no accesible en Supabase:", err);
-      }
-    }
-
     // FALLBACK: if not loaded from Supabase, load from local
     if (!studentsLoadedFromSupabase) {
       const saved = localStorage.getItem('edu_students');
@@ -1393,19 +1388,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tempStudents = loadedData;
       console.log("ℹ️ [SISTEMA-LOG] Estudiantes cargados de Almacenamiento Local (offline fallback). Registros:", loadedData.length);
     }
+    setStudentsLoadState({ loaded: tempStudents.length, done: true });
 
     // Cargar mapeos de relacion estudiantes_servicios (id, id_servicio, id_estudiante, duracion: null)
     try {
       let relData: any[] | null = null;
-      const { data: d1, error: e1 } = await supabase.from('estudiantes_servicios').select('*');
+      const { data: d1, error: e1 } = await fetchAllRows('estudiantes_servicios');
       if (!e1 && d1) {
         relData = d1;
       } else {
-        const { data: d2, error: e2 } = await supabase.from('servicio_estudiante').select('*');
+        const { data: d2, error: e2 } = await fetchAllRows('servicio_estudiante');
         if (!e2 && d2) {
           relData = d2;
         } else {
-          const { data: d3, error: e3 } = await supabase.from('estudiante_servicio').select('*');
+          const { data: d3, error: e3 } = await fetchAllRows('estudiante_servicio', { orderBy: ['id_estudiante', 'id_servicio'] });
           if (!e3 && d3) relData = d3;
         }
       }
@@ -1615,8 +1611,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let attendanceLoadedFromSupabase = false;
     console.log("📂 [SISTEMA-LOG] Cargando tabla: Sesiones de Asistencia y Asistencia de Estudiantes...");
     try {
-      const { data: ses, error: seErr } = await supabase.from('sesiones').select('*');
-      const { data: asist, error: asErr } = await supabase.from('asistencia_estudiantes').select('*');
+      const { data: ses, error: seErr } = await fetchAllRows('sesiones');
+      const { data: asist, error: asErr } = await fetchAllRows('asistencia_estudiantes');
 
       if (!seErr && ses && !asErr && asist) {
         const records = ses.map((s: any) => {
@@ -1856,7 +1852,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Notas (Grades)
     let notasLoaded = false;
     try {
-      const { data, error } = await supabase.from('notas').select('*');
+      const { data, error } = await fetchAllRows('notas');
       if (error) {
         console.warn("⚠️ [SISTEMA-LOG] No se pudo leer la tabla 'notas' de Supabase:", error.message || error);
       } else if (data) {
@@ -1953,7 +1949,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let facturasLoadedFromSupabase = false;
     console.log("📂 [SISTEMA-LOG] Cargando tabla: Facturas de la Bóveda...");
     try {
-      const { data, error } = await supabase.from('facturas').select('*').order('created_at', { ascending: false });
+      const { data, error } = await fetchAllRows('facturas', { orderBy: ['created_at', 'id'], ascending: false });
       if (!error && data) {
         const mappedFacturas: Factura[] = data.map((item: any) => ({
           id: item.id,
@@ -2035,63 +2031,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Seed helper if Supabase connected but tables are empty
-  const seedIfEmpty = async () => {
-    try {
-      const { count, error } = await supabase.from('students').select('*', { count: 'exact', head: true });
-      if (!error && (count === null || count === 0)) {
-        await supabase.from('students').insert(INITIAL_STUDENTS.map(mapStudentToDb));
-        await supabase.from('teachers').insert(INITIAL_TEACHERS.map(mapTeacherToDb));
-        await supabase.from('transactions').insert(INITIAL_TRANSACTIONS.map(mapTransactionToDb));
-        await supabase.from('news').insert(INITIAL_NEWS.map(mapNewsToDb));
-        
-        // Flatten and seed resources
-        const flattenResources = (items: ResourceItem[], parentId: string | null = null): any[] => {
-          let rows: any[] = [];
-          items.forEach(item => {
-            rows.push({
-              id: item.id,
-              name: item.name,
-              type: item.type,
-              size: item.size || null,
-              category: item.category || null,
-              url: item.url || null,
-              parent_id: parentId,
-              parentId: parentId,
-              updated_at: item.updatedAt,
-              updatedAt: item.updatedAt
-            });
-            if (item.children && item.children.length > 0) {
-              rows = [...rows, ...flattenResources(item.children, item.id)];
-            }
-          });
-          return rows;
-        };
-        const flatRes = flattenResources(INITIAL_RESOURCES);
-        await supabase.from('resources').insert(flatRes);
-
-        const { error: attErr } = await supabase.from('attendance').insert(INITIAL_ATTENDANCE.map(mapAttendanceToDb));
-        if (attErr) {
-          await supabase.from('attendance_records').insert(INITIAL_ATTENDANCE.map(mapAttendanceToDb));
-        }
-        
-        console.log('Successfully seeded Supabase with offline starter data!');
-        await loadData();
-      }
-    } catch (err) {
-      console.warn('Auto-seeding could not complete on Supabase database, likely missing target tables Schema.', err);
-    }
-  };
-
   // Run on start
   useEffect(() => {
-    loadData().then(() => {
-      const hasUrl = !!envConfig.supabaseUrl;
-      const hasKey = !!envConfig.supabaseAnonKey;
-      if (hasUrl && hasKey) {
-        seedIfEmpty();
-      }
-    });
+    // No automatic demo seeding: real data lives in 'estudiantes' (the legacy 'students' table is not used)
+    loadData();
   }, []);
 
   // Synchronize localStorage
@@ -2511,31 +2454,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.log(`⚠️ Paso 1 Advertencia: No se retornó ID, utilizando el ID generado localmente: ${insertedId}`);
       }
 
-      // Tabla de respaldo (opcional/legacy)
-      try {
-        const legacyDbData = mapStudentToDb(newStudent);
-        legacyDbData.id = insertedId;
-        const { error: upsertErr } = await supabase.from('students').upsert([legacyDbData], { onConflict: 'id' });
-        if (upsertErr) {
-          const minimalData = {
-            id: insertedId,
-            nombre: newStudent.nombre || null,
-            apellido: newStudent.apellido || null,
-            dni: newStudent.dni ? String(newStudent.dni).trim() : null,
-            created_at: newStudent.created_at || new Date().toISOString()
-          };
-          const { error: minErr } = await supabase.from('students').upsert([minimalData], { onConflict: 'id' });
-          if (minErr) {
-            console.log(`ℹ️ [MATRICULA-PASO-1] Tabla legacy 'students' omitida de forma segura:`, minErr.message);
-          } else {
-            console.log(`✅ [MATRICULA-PASO-1] Estudiante registrado en tabla legacy 'students' con datos básicos.`);
-          }
-        } else {
-          console.log(`✅ [MATRICULA-PASO-1] Estudiante registrado con éxito en la tabla legacy "students".`);
-        }
-      } catch (legacyErr) {
-        console.warn('⚠️ No se pudo registrar en tabla legacy students (excepción):', legacyErr);
-      }
 
     } catch (err: any) {
       console.error('❌ Proceso de matrícula interrumpido en Paso 1:', err);
@@ -2593,9 +2511,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         try {
           await supabase.from('estudiantes').update(mapStudentToEstudiantesDb(updatedStudent)).eq('id', insertedId);
-          try {
-            await supabase.from('students').update(mapStudentToDb(updatedStudent)).eq('id', insertedId);
-          } catch (_) {}
           console.log(`✅ [SISTEMA-REGISTRO] Ficha de estudiante actualizada con la URL de la foto.`);
         } catch (upErr) {
           console.warn(`⚠️ No se pudo actualizar la URL de la foto en la BD:`, upErr);
@@ -2648,7 +2563,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const { servicio_id, ...cleanData } = dbData as any;
         const { error: retryError } = await supabase.from('estudiantes').update(cleanData).eq('id', finalStudent.id);
         if (retryError) {
-          await supabase.from('students').update(mapStudentToDb(finalStudent)).eq('id', finalStudent.id);
+          console.error('Error updating student in Supabase:', retryError);
         }
       }
       if (finalStudent.servicioId) {
@@ -2679,11 +2594,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     } catch (e) {
-      try {
-        await supabase.from('students').update(mapStudentToDb(finalStudent)).eq('id', finalStudent.id);
-      } catch (err2) {
-        console.error('Error updating student in Supabase:', err2);
-      }
+      console.error('Error updating student in Supabase:', e);
     }
   };
 
@@ -2691,15 +2602,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStudents(prev => prev.filter(s => s.id !== id));
     try {
       const { error } = await supabase.from('estudiantes').delete().eq('id', id);
-      if (error) {
-        await supabase.from('students').delete().eq('id', id);
-      }
+      if (error) console.error('Error deleting student from Supabase:', error);
     } catch (e) {
-      try {
-        await supabase.from('students').delete().eq('id', id);
-      } catch (err2) {
-        console.error('Error deleting student from Supabase:', err2);
-      }
+      console.error('Error deleting student from Supabase:', e);
     }
   };
 
@@ -4081,8 +3986,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
             if (studentObj) {
               await supabase.from('estudiantes').upsert([mapStudentToEstudiantesDb(studentObj)], { onConflict: 'id' });
-              await supabase.from('students').upsert([mapStudentToDb(studentObj)], { onConflict: 'id' });
-              console.log(`✅ [BOVEDA-SISTEMA] Estudiante ${studentObj.id} registrado en tablas 'estudiantes' y 'students'.`);
+              console.log(`✅ [BOVEDA-SISTEMA] Estudiante ${studentObj.id} registrado en la tabla 'estudiantes'.`);
             }
           } else {
             console.log(`✅ [BOVEDA-SISTEMA] Estudiante ${newFactura.student_id} (${existingInDb.nombre} | ${existingInDb.apellido}) ya existe en 'estudiantes', se conserva su nombre y apellido exactos del formulario.`);
@@ -4228,7 +4132,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'news',
         'notifications',
         'estudiantes',
-        'students',
         'servicio',
         'cursos',
         'especialidades'
@@ -4353,6 +4256,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearNotifications,
       errorLogs,
       supabaseStatus,
+      studentsLoadState,
       uploadProgress,
       setUploadProgress,
       facturas,
