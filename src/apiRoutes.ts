@@ -2,6 +2,7 @@ import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import fs from "fs";
+import { buildSafeAiContext, getAiGuardInstruction, resolveAiRole, isAiActionAllowed, redactSecrets, isAdminOnlyTopic, DOCENTE_RESTRICTED_REPLY } from "./lib/aiSecurity";
 
 /**
  * Utility to retrieve an environment variable value safely across Vercel and local environments.
@@ -150,14 +151,21 @@ async function callGroqOrFallback(messages: any[], responseFormatJson: boolean =
 
 // Chatbot endpoint
 apiRouter.post("/chat", async (req: express.Request, res: express.Response) => {
-  const { message, history, systemContext } = req.body || {};
+  const { message, history } = req.body || {};
 
   if (!message || typeof message !== "string") {
     return res.status(400).json({ error: "El mensaje es requerido." });
   }
 
-  const userRole = systemContext?.currentUser?.role || systemContext?.currentUser?.rol || 'docente';
+  // Never forward secrets to the model, and give teachers only their own data
+  const systemContext = buildSafeAiContext(req.body?.systemContext);
+  const userRole = resolveAiRole(systemContext?.currentUser);
   const isUserAdmin = userRole === 'admin';
+  const sendSafe = (text: string, action: any) =>
+    res.json({
+      text: redactSecrets(text),
+      action: action && isAiActionAllowed(action.type, userRole) ? action : null
+    });
 
   try {
     let roleRouteKnowledge = "";
@@ -215,7 +223,7 @@ apiRouter.post("/chat", async (req: express.Request, res: express.Response) => {
       systemInstruction += `\n\n=== CONTEXTO EN TIEMPO REAL DEL SISTEMA EDUCATIVO ===\n` +
         `- Alumnos Registrados: ${JSON.stringify(systemContext.students || [])}\n` +
         `- Docentes/Profesores Registrados: ${JSON.stringify(systemContext.teachers || [])}\n` +
-        `- Balance Financiero Escolar Actual: $${systemContext.balance !== undefined ? systemContext.balance : "N/A"}\n` +
+        (isUserAdmin ? `- Balance Financiero Escolar Actual: $${systemContext.balance !== undefined ? systemContext.balance : "N/A"}\n` : '') +
         `- Publicaciones/Noticias Recientes: ${JSON.stringify(systemContext.news || [])}\n` +
         `- Usuario actual: ${JSON.stringify(systemContext.currentUser || {})}\n` +
         `======================================================\n\n`;
@@ -224,7 +232,7 @@ apiRouter.post("/chat", async (req: express.Request, res: express.Response) => {
     const messagesPayload: any[] = [
       {
         role: "system",
-        content: systemInstruction + "\n\nIMPORTANTE: Tu respuesta DEBE ser obligatoriamente un objeto JSON válido. Devuelve únicamente el objeto JSON."
+        content: systemInstruction + getAiGuardInstruction(userRole) + "\n\nIMPORTANTE: Tu respuesta DEBE ser obligatoriamente un objeto JSON válido. Devuelve únicamente el objeto JSON."
       }
     ];
 
@@ -249,26 +257,23 @@ apiRouter.post("/chat", async (req: express.Request, res: express.Response) => {
 
     try {
       const parsed = JSON.parse(responseText);
-      return res.json({
-        text: parsed.text || responseText || "Operación procesada con éxito por Groq AI.",
-        action: parsed.action || null
-      });
+      return sendSafe(parsed.text || responseText || "Operación procesada con éxito por Groq AI.", parsed.action || null);
     } catch {
       const fencedMatch = responseText.match(/```(?:json)?\s*([\s\S]*?)```/i);
       if (fencedMatch?.[1]) {
         try {
           const parsedFenced = JSON.parse(fencedMatch[1].trim());
-          return res.json({
-            text: parsedFenced.text || fencedMatch[1].trim(),
-            action: parsedFenced.action || null
-          });
+          return sendSafe(parsedFenced.text || fencedMatch[1].trim(), parsedFenced.action || null);
         } catch {
           // continue
         }
       }
-      return res.json({ text: responseText, action: null });
+      return sendSafe(responseText, null);
     }
   } catch (error: any) {
+    if (!isUserAdmin && isAdminOnlyTopic(message)) {
+      return res.json({ text: DOCENTE_RESTRICTED_REPLY, action: null });
+    }
     // Respuesta interna inteligente usando el contexto en tiempo real
     const students = Array.isArray(systemContext?.students) ? systemContext.students : [];
     const teachers = Array.isArray(systemContext?.teachers) ? systemContext.teachers : [];

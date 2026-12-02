@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useApp } from "../../context/AppContext";
 import { getThemeClasses } from "../../lib/themeUtils";
 import { callGroqAIChatClient } from "../../services/clientServices";
+import { isAiActionAllowed, resolveAiRole } from "../../lib/aiSecurity";
 import { EnlaceCIcon } from "../EnlaceCIcon";
 import { 
   Sparkles, 
@@ -383,6 +384,11 @@ export const TeslaAIChatView: React.FC = () => {
       let success = false;
       const type = action.type;
       const p = action.payload;
+      // Role guard: teachers cannot trigger administrative changes through the AI
+      if (!isAiActionAllowed(type, resolveAiRole(currentUser))) {
+        alert("Acción no permitida para tu perfil. Solo la Dirección puede modificar estudiantes, docentes, finanzas o comunicados.");
+        return;
+      }
 
       switch (type) {
         case "ADD_STUDENT":
