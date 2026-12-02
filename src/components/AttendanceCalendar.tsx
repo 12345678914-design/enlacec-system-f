@@ -28,11 +28,19 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
   servicios = [],
   studentServiceId
 }) => {
-  // Let's set default active date to June 2026, which matches our system local time (June 2026) and mock data
+  // Open on the month of the student's most recent recorded session (or the current month if none)
   const [currentDate, setCurrentDate] = useState(() => {
-    const sysDate = new Date();
-    // Default to school year 2026, month of June (index 5)
-    return new Date(2026, 5, 15);
+    const latest = attendance
+      .filter(r => r.date && r.students?.some(s => s.studentId === studentId))
+      .map(r => r.date)
+      .sort()
+      .pop();
+    if (latest) {
+      const [y, m] = latest.split('-').map(Number);
+      if (y && m) return new Date(y, m - 1, 15);
+    }
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 15);
   });
 
   const [selectedDayRecord, setSelectedDayRecord] = useState<AttendanceRecord | null>(null);
@@ -102,7 +110,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
       return studentInstance?.present === true;
     }).length;
     const absent = total - present;
-    const rate = total > 0 ? Math.round((present / total) * 100) : 100;
+    const rate: number | null = total > 0 ? Math.round((present / total) * 100) : null;
 
     return { total, present, absent, rate };
   }, [studentRecordsInMonth, studentId]);
@@ -204,7 +212,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             </div>
             <div className="bg-blue-500/10 dark:bg-blue-500/5 p-3 rounded-2xl border border-blue-500/20 text-center">
               <p className="text-[9px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Tasa Mensual</p>
-              <h4 className="text-xl font-black text-blue-700 dark:text-blue-400 mt-0.5">{stats.rate}%</h4>
+              <h4 className="text-xl font-black text-blue-700 dark:text-blue-400 mt-0.5">{stats.rate !== null ? `${stats.rate}%` : '—'}</h4>
               <span className="text-[8px] text-gray-400 block mt-0.5">Cumplimiento total</span>
             </div>
           </div>

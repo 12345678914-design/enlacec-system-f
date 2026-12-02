@@ -788,20 +788,21 @@ const mapStudentFromDb = (row: any): Student => {
     id: row.id,
     nombre,
     apellido,
-    contacto: Number(row.contacto || row.parentPhone?.replace(/\D/g, '')?.slice(-9) || 987654321),
-    grado: Number(row.grado || parseInt(row.grade) || 10),
-    nivel: row.nivel || (row.grade?.includes('11') || row.grade?.includes('10') ? 'Secundaria' : 'Primaria'),
+    // Only real database values: missing data stays empty instead of being invented
+    contacto: Number(row.contacto || String(row.parent_phone || row.parentPhone || '').replace(/\D/g, '').slice(-9) || 0),
+    grado: Number(row.grado || parseInt(row.grade) || 0),
+    nivel: row.nivel || '',
     observacion: row.observacion || '',
     estado: row.estado !== undefined ? !!row.estado : (row.status === 'active'),
     created_at: row.created_at || new Date().toISOString(),
 
     // compatibility
     name: `${nombre} ${apellido}`.trim() || row.name || '',
-    email: row.email || `${nombre.toLowerCase().replace(/\s+/g, '')}.${apellido.toLowerCase().replace(/\s+/g, '')}@sistema.edu`,
-    grade: row.grade || `${row.grado || 10}° Grado`,
-    section: row.section || 'A',
-    parentName: row.parent_name || row.parentName || `Apoderado de ${nombre}`,
-    parentPhone: row.parent_phone || row.parentPhone || `+51 ${row.contacto || 987654321}`,
+    email: row.email || '',
+    grade: row.grade || (row.grado ? `${row.grado}° Grado` : ''),
+    section: row.section || row.seccion || '',
+    parentName: row.parent_name || row.parentName || '',
+    parentPhone: row.parent_phone || row.parentPhone || '',
     balance: Number(row.balance ?? 0),
     grades: Array.isArray(row.grades) ? row.grades : [],
     attendanceRate: Number(row.attendance_rate !== undefined ? row.attendance_rate : (row.attendanceRate ?? 95)),
@@ -2484,7 +2485,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       nombre: exactNombre,
       apellido: exactApellido,
       name: `${exactNombre} ${exactApellido}`.trim() || studentData.name || '',
-      contacto: studentData.contacto ? Number(String(studentData.contacto).replace(/\D/g, '').slice(-9)) || 987654321 : 987654321,
+      contacto: studentData.contacto ? Number(String(studentData.contacto).replace(/\D/g, '').slice(-9)) || 0 : 0,
       id: newId,
       created_at: new Date().toISOString()
     };
@@ -2624,7 +2625,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateStudent = async (updated: Student) => {
     let finalStudent = {
       ...updated,
-      contacto: updated.contacto ? Number(String(updated.contacto).replace(/\D/g, '').slice(-9)) || 987654321 : 987654321
+      contacto: updated.contacto ? Number(String(updated.contacto).replace(/\D/g, '').slice(-9)) || 0 : 0
     };
     const originalAvatar = updated.avatarUrl;
 

@@ -119,6 +119,8 @@ export interface StudentBoletaOptions {
   concepto?: string;
   amount?: number;
   notes?: string;
+  /** Tax treatment taken from the issued receipt; education services default to 'exonerado'. */
+  afectacionIgv?: 'exonerado' | 'gravado' | 'inafecto_rhe';
 }
 
 export interface TeacherBoletaOptions {
@@ -147,7 +149,7 @@ export function generateStudentBoleta(
     format: "a4"
   });
 
-  const boletaId = options?.transactionId || `BOL-EST-${student.dni || "00000000"}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const boletaId = options?.transactionId || `PRE-${student.dni || "SIN-DNI"}`;
   const fechaEmision = options?.paymentDate || new Date().toLocaleDateString("es-PE");
   const estadoPago = options?.paymentStatus || "PAGADO";
   const metodoPago = options?.paymentMethod || "Efectivo / Transferencia Bancaria";
@@ -224,9 +226,9 @@ export function generateStudentBoleta(
   doc.text(`Estudiante: ${cleanText(student.nombre)} ${cleanText(student.apellido)}`, 15, 54);
   doc.text(`D.N.I. / Doc. Identidad: ${student.dni || "No registrado"}`, 15, 60);
   doc.text(`Grado / Nivel Escolar: ${student.grade || student.grado + "° Grado"} - ${student.nivel || "Secundaria"}`, 15, 66);
-  doc.text(`Correo Institucional: ${student.email || cleanText(student.nombre).toLowerCase() + "@sistema.edu"}`, 15, 72);
+  doc.text(`Correo: ${student.email || "No registrado"}`, 15, 72);
 
-  doc.text(`Apoderado / Tutor: ${cleanText(student.parentName || ("Apoderado de " + student.nombre))}`, 110, 54);
+  doc.text(`Apoderado / Tutor: ${student.parentName ? cleanText(student.parentName) : "No registrado"}`, 110, 54);
   doc.text(`Contacto Apoderado: ${student.contacto || student.parentPhone || "No registrado"}`, 110, 60);
   doc.text(`Estado Academico: MATRICULADO Y ACTIVO`, 110, 66);
   doc.text(`Modo Registro: Almacen Local + Cloudinary Vault`, 110, 72);
@@ -240,7 +242,7 @@ export function generateStudentBoleta(
   // Service pricing info
   const serviceName = service ? service.nombre : "Matricula Regular y Pension Escolar";
   const serviceDesc = service ? service.descripcion : "Programa integral de ensenanza, matricula y acompanamiento academico.";
-  const servicePrice = options?.amount !== undefined ? options.amount : (service?.pago !== undefined && service?.pago !== null ? Number(service.pago) : 150.00);
+  const servicePrice = options?.amount !== undefined ? options.amount : (service?.pago !== undefined && service?.pago !== null ? Number(service.pago) : 0);
 
   // Draw Table Headers
   doc.setFillColor(249, 250, 251); // gray-50
@@ -305,8 +307,11 @@ export function generateStudentBoleta(
   doc.text(`Verificación Cloudinary Vault: REGISTRADO Y ALMACENADO`, 15, currentY + 15);
 
   // Financial Breakdown calculations
-  const subtotal = servicePrice / 1.18;
-  const igv = servicePrice - subtotal;
+  const isGravado = options?.afectacionIgv === 'gravado';
+  const subtotal = isGravado ? servicePrice / 1.18 : servicePrice;
+  const igv = isGravado ? servicePrice - subtotal : 0;
+  const isPaid = estadoPago === "PAGADO";
+  const pendingBalance = Math.max(0, Number(student.balance || 0));
 
   doc.setDrawColor(209, 213, 219);
   doc.line(130, currentY, 195, currentY);
@@ -316,16 +321,21 @@ export function generateStudentBoleta(
   doc.text("Subtotal Base (S/.):", 132, currentY + 5);
   doc.text(subtotal.toFixed(2), 175, currentY + 5);
 
-  doc.text("I.G.V. (18% S/.):", 132, currentY + 10);
+  doc.text(isGravado ? "I.G.V. (18% S/.):" : "I.G.V. (Exonerado):", 132, currentY + 10);
   doc.text(igv.toFixed(2), 175, currentY + 10);
 
   doc.setFont("helvetica", "bold");
-  doc.text("Total Cancelado (S/.):", 132, currentY + 16);
+  doc.text(isPaid ? "Total Cancelado (S/.):" : "Total (S/.):", 132, currentY + 16);
   doc.text(servicePrice.toFixed(2), 175, currentY + 16);
 
   doc.setFontSize(8);
-  doc.setTextColor(16, 185, 129);
-  doc.text("Saldo Pendiente: S/. 0.00 (CANCELADO)", 132, currentY + 21);
+  if (pendingBalance > 0) {
+    doc.setTextColor(217, 119, 6);
+    doc.text(`Saldo Pendiente: S/. ${pendingBalance.toFixed(2)}`, 132, currentY + 21);
+  } else {
+    doc.setTextColor(16, 185, 129);
+    doc.text(isPaid ? "Saldo Pendiente: S/. 0.00 (CANCELADO)" : "Saldo Pendiente: S/. 0.00", 132, currentY + 21);
+  }
 
   // 6. Security & digital seal footer
   doc.setFillColor(249, 250, 251);
@@ -2024,3 +2034,113 @@ export function generateFacturasReportPDF(
 
 
 
+
+/**
+ * Student report card (boletín de notas) built only from database records:
+ * grades from 'notas', attendance from the attendance sessions and the student's own observation.
+ */
+export interface ReportCardGrade {
+  curso: string;
+  docente: string;
+  nota: number | null;
+  detalle: string;
+  fecha?: string;
+}
+
+export function generateStudentReportCardPDF(params: {
+  student: Student;
+  serviceName?: string;
+  grades: ReportCardGrade[];
+  attendance: { total: number; present: number };
+  schoolName?: string;
+}) {
+  const { student, serviceName, grades, attendance, schoolName = "Colegio EnlaceC" } = params;
+  const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+  const today = new Date().toLocaleDateString("es-PE", { year: "numeric", month: "long", day: "numeric" });
+
+  // Header
+  doc.setFillColor(79, 70, 229);
+  doc.rect(0, 0, 210, 28, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(15);
+  doc.text("BOLETÍN DE NOTAS", 15, 13);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text(`${schoolName} · Emitido el ${today}`, 15, 20);
+
+  // Student data (only registered values)
+  doc.setTextColor(31, 41, 55);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text(cleanText(student.name || `${student.nombre} ${student.apellido}`), 15, 40);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  const info = [
+    `DNI: ${student.dni || "No registrado"}`,
+    `Grado: ${[student.grade, student.nivel].filter(Boolean).join(" · ") || "No registrado"}`,
+    `Servicio: ${serviceName || "Sin servicio asignado"}`,
+  ];
+  info.forEach((line, i) => doc.text(cleanText(line), 15, 47 + i * 5));
+
+  // Grades table
+  let y = 70;
+  doc.setFillColor(243, 244, 246);
+  doc.rect(15, y - 5, 180, 8, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.text("CURSO", 17, y);
+  doc.text("DOCENTE", 80, y);
+  doc.text("NOTA", 138, y);
+  doc.text("DETALLE", 155, y);
+  doc.setFont("helvetica", "normal");
+  y += 7;
+
+  if (grades.length === 0) {
+    doc.setTextColor(107, 114, 128);
+    doc.text("No hay calificaciones registradas para este estudiante.", 17, y);
+    doc.setTextColor(31, 41, 55);
+    y += 7;
+  }
+  for (const g of grades) {
+    if (y > 260) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.text(cleanText(g.curso).slice(0, 38), 17, y);
+    doc.text(cleanText(g.docente).slice(0, 34), 80, y);
+    doc.setFont("helvetica", "bold");
+    doc.text(g.nota !== null ? `${g.nota}/20` : "--", 138, y);
+    doc.setFont("helvetica", "normal");
+    doc.text(cleanText(g.detalle || "").slice(0, 24), 155, y);
+    doc.setDrawColor(229, 231, 235);
+    doc.line(15, y + 2.5, 195, y + 2.5);
+    y += 7;
+  }
+
+  // Summary
+  const scored = grades.filter(g => g.nota !== null) as (ReportCardGrade & { nota: number })[];
+  const avg = scored.length ? scored.reduce((a, g) => a + g.nota, 0) / scored.length : null;
+  const rate = attendance.total > 0 ? Math.round((attendance.present / attendance.total) * 100) : null;
+  y += 4;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text(`Promedio general: ${avg !== null ? avg.toFixed(1) + " / 20" : "Sin notas registradas"}`, 15, y);
+  doc.text(
+    `Asistencia: ${rate !== null ? `${rate}% (${attendance.present} de ${attendance.total} sesiones)` : "Sin sesiones registradas"}`,
+    110,
+    y
+  );
+
+  // Observation from the student record
+  y += 10;
+  doc.setFontSize(8.5);
+  doc.text("Observación registrada:", 15, y);
+  doc.setFont("helvetica", "normal");
+  const obs = doc.splitTextToSize(cleanText(student.observacion?.trim() || "Sin observaciones registradas."), 180);
+  doc.text(obs, 15, y + 5);
+
+  const fileName = `Boletin_${cleanText(student.name || student.nombre || "estudiante").replace(/\s+/g, "_")}.pdf`;
+  doc.save(fileName);
+  return fileName;
+}
