@@ -121,7 +121,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
     errorLogs, supabaseStatus,
     cursos, servicios, servicioCursos, servicioProfesores,
     addCourse, updateCourse, deleteCourse, addService, updateService, deleteService, linkCourseToService, unlinkCourseFromService, linkTeacherToService, unlinkTeacherFromService,
-    notas, addNota, updateNota, deleteNota,
+    notas, addNota, updateNota, deleteNota, facturas,
     vaultPasscode, setVaultPasscode, addFactura,
     clearDataExceptUsers, reloadAllData
   } = useApp();
@@ -362,7 +362,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                 id: item.id,
                 nombre: parsedDb.nombre,
                 apellido: parsedDb.apellido,
-                contacto: item.contacto || item.telefono || 987654321,
+                contacto: item.contacto || item.telefono || 0,
                 grado: item.grado || 1,
                 nivel: item.nivel || 'Primaria',
                 observacion: item.observacion || '',
@@ -401,7 +401,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
           setNewStudentData({
             nombre: parsedExisting.nombre,
             apellido: parsedExisting.apellido,
-            contacto: Number(existingStudent.contacto) || 987654321,
+            contacto: Number(existingStudent.contacto) || 0,
             grado: Number(existingStudent.grado) || 1,
             nivel: existingStudent.nivel || 'Primaria',
             observacion: existingStudent.observacion || '',
@@ -841,18 +841,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
           dni: newStudentData.dni || '',
           
           name: studentName,
-          email: `${exactNombre.toLowerCase().replace(/\s+/g, '')}.${exactApellido.toLowerCase().replace(/\s+/g, '')}@sistema.edu`,
-          grade: `${newStudentData.grado}° Grado`,
-          section: 'A',
-          parentName: `Apoderado de ${exactNombre}`,
-          parentPhone: `+51 ${newStudentData.contacto}`,
+          // No invented data: email/guardian stay empty until registered; grades come only from the 'notas' table
+          email: '',
+          grade: newStudentData.grado ? `${newStudentData.grado}° Grado` : '',
+          section: '',
+          parentName: '',
+          parentPhone: newStudentData.contacto ? `+51 ${newStudentData.contacto}` : '',
           balance: 0,
-          grades: [
-            { subject: 'Matemáticas', score: Math.round(11 + Math.random() * 9) },
-            { subject: 'Ciencias', score: Math.round(11 + Math.random() * 9) },
-            { subject: 'Historia', score: Math.round(11 + Math.random() * 9) },
-          ],
-          attendanceRate: 95,
+          grades: [],
+          attendanceRate: 0,
           avatarUrl: newStudentData.foto_url || '',
           status: newStudentData.estado ? 'active' : 'inactive'
         });
@@ -947,7 +944,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
     setEditStudentData({
       nombre: parsedStudent.nombre,
       apellido: parsedStudent.apellido,
-      contacto: student.contacto || 987654321,
+      contacto: student.contacto || 0,
       grado: initialGrado,
       nivel: initialNivel,
       observacion: student.observacion || '',
@@ -2276,7 +2273,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                       {student.nombre ? `${student.nombre} ${student.apellido || ''}` : student.name}
                     </p>
                     <p className="text-[10px] text-gray-400 dark:text-zinc-500 font-mono mt-0.5 truncate">
-                      {student.email || `estudiante${index + 1}@sistema.edu`}
+                      {student.email || (student.dni ? `DNI ${student.dni}` : 'Sin correo registrado')}
                     </p>
                   </div>
                 </div>
@@ -2430,7 +2427,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                           <p className="font-bold text-gray-800 dark:text-zinc-200">
                             {student.nombre ? `${student.nombre} ${student.apellido || ''}` : student.name}
                           </p>
-                          <p className="text-[10px] text-gray-400 font-mono mt-0.5">{student.email || `estudiante${index + 1}@sistema.edu`}</p>
+                          <p className="text-[10px] text-gray-400 font-mono mt-0.5">{student.email || (student.dni ? `DNI ${student.dni}` : 'Sin correo registrado')}</p>
                         </div>
                       </td>
                       <td className="p-4 font-semibold text-gray-650 dark:text-zinc-300">
@@ -2550,11 +2547,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                     className="w-16 h-16 rounded-2xl ring-2 ring-gray-100 dark:ring-zinc-800"
                   />
                   <div>
-                    <span className="text-[10px] font-bold uppercase py-0.5 px-2 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
-                      ID: {students.findIndex(s => s.id === selectedStudent.id) !== -1 ? students.findIndex(s => s.id === selectedStudent.id) + 1 : selectedStudent.id}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase py-0.5 px-2 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-mono">
+                        {selectedStudent.dni ? `DNI ${selectedStudent.dni}` : 'DNI no registrado'}
+                      </span>
+                      <span className={`text-[10px] font-bold uppercase py-0.5 px-2 rounded ${selectedStudent.estado !== false && selectedStudent.status !== 'inactive' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400' : 'bg-gray-100 text-gray-600 dark:bg-zinc-800 dark:text-zinc-400'}`}>
+                        {selectedStudent.estado !== false && selectedStudent.status !== 'inactive' ? 'Activo' : 'Inactivo'}
+                      </span>
+                    </div>
                     <h3 className="text-base font-bold text-gray-800 dark:text-zinc-150 mt-1">{selectedStudent.name}</h3>
-                    <p className="text-xs text-gray-450">{selectedStudent.grade} • Sección {selectedStudent.section}</p>
+                    <p className="text-xs text-gray-450">
+                      {[
+                        selectedStudent.grade || (selectedStudent.grado ? `${selectedStudent.grado}° Grado` : ''),
+                        selectedStudent.nivel,
+                        selectedStudent.section ? `Sección ${selectedStudent.section}` : '',
+                        selectedStudent.contacto ? `Tel. ${selectedStudent.contacto}` : ''
+                      ].filter(Boolean).join(' • ') || 'Datos académicos no registrados'}
+                    </p>
                   </div>
                 </div>
 
@@ -2616,10 +2625,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                         .filter(sc => sc.servicio_id === selectedStudent.servicioId || sc.servicioId === selectedStudent.servicioId)
                         .map(sc => sc.curso_id || sc.cursoId);
                       
-                      // Fallback: if student has no service or the service has no courses, use all available courses
-                      const displayedCourses = linkedCourseIds.length > 0 
-                        ? cursos.filter(c => linkedCourseIds.includes(c.id))
-                        : cursos;
+                      // Only real data: courses linked to the student's service, plus any course where the
+                      // student already has grades in the 'notas' table. Never the whole catalogue.
+                      const gradedCourseIds = notas
+                        .filter(n => n.id_estudiante === selectedStudent.id)
+                        .map(n => n.id_curso);
+                      const displayedCourses = cursos.filter(
+                        c => linkedCourseIds.includes(c.id) || gradedCourseIds.includes(c.id)
+                      );
 
                       const isFallback = linkedCourseIds.length === 0;
 
@@ -2627,8 +2640,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                         <div className="space-y-3.5">
                           <div className="flex items-center justify-between">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                              {isFallback 
-                                ? 'Cursos Generales de la Institución' 
+                              {isFallback
+                                ? (studentService ? `Servicio ${studentService.nombre}: sin cursos vinculados` : 'Sin servicio asignado')
                                 : `Cursos del Servicio: ${studentService?.nombre || 'Servicio'}`
                               }
                             </span>
@@ -2640,6 +2653,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                           </div>
 
                           <div className="space-y-3">
+                            {displayedCourses.length === 0 && (
+                              <div className="p-4 text-center rounded-xl border border-dashed border-gray-200 dark:border-zinc-800 text-[11px] text-gray-500 dark:text-zinc-400">
+                                {studentService
+                                  ? 'El servicio del estudiante aún no tiene cursos vinculados. Vincúlalos en Servicios para registrar notas.'
+                                  : 'Asigna un servicio académico al estudiante (Editar) para ver y registrar sus notas por curso.'}
+                              </div>
+                            )}
                             {displayedCourses.map(course => {
                               // Filter grades for this student and this course
                               const courseGrades = notas.filter(
@@ -2673,14 +2693,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                                             setAddingGradeForCourseId(null);
                                           } else {
                                             setAddingGradeForCourseId(course.id);
-                                            // Set defaults
-                                            if (teachers.length > 0) {
-                                              setGradeProfId(teachers[0].id);
-                                            } else {
-                                              setGradeProfId('default-prof');
-                                            }
-                                            setGradeNum('15');
-                                            setGradeQual('EXCELENTE');
+                                            // No invented defaults: a real teacher and grade must be chosen
+                                            setGradeProfId('');
+                                            setGradeNum('');
+                                            setGradeQual('');
                                           }
                                         }}
                                         className="text-[9px] bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/40 text-indigo-650 dark:text-indigo-400 px-2 py-0.5 rounded-lg font-bold transition-all"
@@ -2704,7 +2720,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                                             className="w-full p-1.5 text-xs bg-gray-50 dark:bg-zinc-950 border border-gray-200 dark:border-zinc-700 text-gray-900 dark:text-white rounded-lg outline-none"
                                           >
                                             <option value="">-- Seleccionar Docente --</option>
-                                            <option value="system-prof">Docente del Sistema</option>
                                             {teachers.map(t => (
                                               <option key={t.id} value={t.id}>{t.nombre} {t.apellido}</option>
                                             ))}
@@ -2775,12 +2790,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                                                 alert("Por favor seleccione un docente.");
                                                 return;
                                               }
+                                              const numericGrade = Number(gradeNum);
+                                              if (!gradeNum || Number.isNaN(numericGrade) || numericGrade < 0 || numericGrade > 20) {
+                                                alert("Ingrese una nota numérica válida entre 0 y 20.");
+                                                return;
+                                              }
                                               await addNota({
                                                 id_estudiante: selectedStudent.id,
                                                 id_profesor: gradeProfId,
                                                 id_curso: course.id,
-                                                nota_numerica: gradeNum ? Number(gradeNum) : null,
-                                                nota_cuantitativa: gradeQual
+                                                nota_numerica: numericGrade,
+                                                nota_cuantitativa: gradeQual.trim()
                                               });
                                               setAddingGradeForCourseId(null);
                                             }}
@@ -2814,7 +2834,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                                                   </span>
                                                 </div>
                                                 <p className="text-[8px] text-gray-400 dark:text-zinc-500">
-                                                  Por: {prof ? `${prof.nombre} ${prof.apellido}` : 'Docente'} 
+                                                  Por: {prof ? `${prof.nombre} ${prof.apellido}` : 'Docente no encontrado'} 
                                                   {g.created_at && ` • ${formatServiceDate(g.created_at)}`}
                                                 </p>
                                               </div>
@@ -2843,22 +2863,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                       );
                     })()}
 
-                    {/* Summary performance stats block */}
+                    {/* Summary performance stats block: computed only from Supabase records (notas + asistencia) */}
                     {(() => {
                       const realStudentGrades = notas.filter(n => n.id_estudiante === selectedStudent.id);
                       const realGradesWithScore = realStudentGrades.filter(n => n.nota_numerica !== null && n.nota_numerica !== undefined) as { nota_numerica: number }[];
-                      
                       const averageScore = realGradesWithScore.length > 0
                         ? realGradesWithScore.reduce((acc, curr) => acc + curr.nota_numerica, 0) / realGradesWithScore.length
-                        : (selectedStudent.grades && selectedStudent.grades.length > 0 
-                            ? selectedStudent.grades.reduce((a, b) => a + b.score, 0) / selectedStudent.grades.length 
-                            : 15);
+                        : null;
+
+                      const studentSessions = attendance.filter(r => r.students?.some(st => st.studentId === selectedStudent.id));
+                      const presentSessions = studentSessions.filter(r => r.students.find(st => st.studentId === selectedStudent.id)?.present === true).length;
+                      const attendanceRate = studentSessions.length > 0 ? Math.round((presentSessions / studentSessions.length) * 100) : null;
 
                       return (
                         <>
                           <div className="grid grid-cols-2 gap-4">
                             {/* Card: Promedio general */}
-                            <div id="card-report-promedio" className="relative overflow-hidden bg-gradient-to-br from-indigo-50/60 via-indigo-50/20 to-transparent dark:from-indigo-950/25 dark:via-indigo-950/10 dark:to-transparent p-4 rounded-2xl border border-indigo-100/50 dark:border-indigo-900/30 transition-all duration-300 hover:shadow-md hover:shadow-indigo-500/5">
+                            <div id="card-report-promedio" className="relative overflow-hidden bg-gradient-to-br from-indigo-50/60 via-indigo-50/20 to-transparent dark:from-indigo-950/25 dark:via-indigo-950/10 dark:to-transparent p-4 rounded-2xl border border-indigo-100/50 dark:border-indigo-900/30">
                               <div className="flex items-center gap-2">
                                 <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
                                   <GraduationCap className="w-4 h-4" />
@@ -2867,17 +2888,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                               </div>
                               <div className="mt-3 flex items-baseline gap-1.5">
                                 <span className="text-2xl font-extrabold text-indigo-750 dark:text-indigo-300 tracking-tight">
-                                  {averageScore.toFixed(1)}
+                                  {averageScore !== null ? averageScore.toFixed(1) : '—'}
                                 </span>
                                 <span className="text-xs text-gray-400 dark:text-zinc-500 font-bold">/ 20</span>
                               </div>
                               <div className="mt-1.5 text-[10px] font-bold text-indigo-600/80 dark:text-indigo-400/80">
-                                {averageScore >= 15 ? 'Excelente Rendimiento' : 'Rendimiento Regular'}
+                                {averageScore === null
+                                  ? 'Sin notas registradas'
+                                  : `${realGradesWithScore.length} nota(s) · ${averageScore >= 15 ? 'Buen rendimiento' : averageScore >= 11 ? 'Aprobado' : 'Requiere refuerzo'}`}
                               </div>
                             </div>
 
                             {/* Card: Tasa Asistencia */}
-                            <div id="card-report-asistencia" className="relative overflow-hidden bg-gradient-to-br from-emerald-50/60 via-emerald-50/20 to-transparent dark:from-emerald-950/25 dark:via-emerald-950/10 dark:to-transparent p-4 rounded-2xl border border-emerald-100/50 dark:border-emerald-900/30 transition-all duration-300 hover:shadow-md hover:shadow-emerald-500/5">
+                            <div id="card-report-asistencia" className="relative overflow-hidden bg-gradient-to-br from-emerald-50/60 via-emerald-50/20 to-transparent dark:from-emerald-950/25 dark:via-emerald-950/10 dark:to-transparent p-4 rounded-2xl border border-emerald-100/50 dark:border-emerald-900/30">
                               <div className="flex items-center gap-2">
                                 <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                                   <CheckCircle2 className="w-4 h-4" />
@@ -2886,19 +2909,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                               </div>
                               <div className="mt-3 flex items-baseline gap-1.5">
                                 <span className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tracking-tight">
-                                  {selectedStudent.attendanceRate}%
+                                  {attendanceRate !== null ? `${attendanceRate}%` : '—'}
                                 </span>
                               </div>
                               <div className="mt-1.5 text-[10px] font-bold text-emerald-650/80 dark:text-emerald-400/80">
-                                {selectedStudent.attendanceRate >= 90 ? 'Asistencia Sobresaliente' : 'Requiere Seguimiento'}
+                                {attendanceRate === null
+                                  ? 'Sin sesiones registradas'
+                                  : `${presentSessions} de ${studentSessions.length} sesiones · ${attendanceRate >= 90 ? 'Sobresaliente' : 'Requiere seguimiento'}`}
                               </div>
                             </div>
                           </div>
 
                           <div className="p-3.5 bg-blue-50/30 dark:bg-blue-950/10 border border-blue-100/40 rounded-xl">
-                            <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase">Observación Pedagógica</span>
-                            <p className="text-xs text-slate-550 dark:text-zinc-400 mt-1 leading-normal italic">
-                              "El estudiante demuestra un {averageScore >= 15 ? 'sobresaliente interés y proactividad' : 'progreso básico, requiriendo reforzar conceptos extracurriculares'} en las horas de clase. Cumple con el reglamento y asiste de manera oportuna."
+                            <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase">Observación Registrada</span>
+                            <p className="text-xs text-slate-550 dark:text-zinc-400 mt-1 leading-normal">
+                              {selectedStudent.observacion?.trim() || 'Sin observaciones registradas para este estudiante.'}
                             </p>
                           </div>
                         </>
@@ -2925,7 +2950,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                     .filter(link => (link.servicioId === selectedStudent.servicioId || link.servicio_id === selectedStudent.servicioId))
                     .map(link => (link.cursoId || link.curso_id));
                   const linkedCourses = cursos.filter(c => linkedCourseIds.includes(c.id));
-                  const servicePrice = studentService?.pago !== undefined && studentService?.pago !== null ? Number(studentService.pago) : 150.00;
+                  const servicePrice = studentService?.pago !== undefined && studentService?.pago !== null ? Number(studentService.pago) : null;
+
+                  // Real receipts issued to this student (Supabase 'facturas'), newest first
+                  const studentFacturas = (facturas || [])
+                    .filter(f => f.tipo === 'estudiante' && (
+                      f.student_id === selectedStudent.id ||
+                      (!!selectedStudent.dni && f.detalles?.dniEstudiante === selectedStudent.dni)
+                    ))
+                    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+                  const latestFactura = studentFacturas[0];
+                  const pendingBalance = Number(selectedStudent.balance || 0);
+                  const paymentBadge = latestFactura
+                    ? latestFactura.estado === 'pagada'
+                      ? { label: 'PAGADO', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-100/35 dark:border-emerald-900/35' }
+                      : latestFactura.estado === 'anulada'
+                        ? { label: 'ANULADO', cls: 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border-rose-100/35 dark:border-rose-900/35' }
+                        : { label: 'EMITIDO · POR COBRAR', cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border-amber-100/35 dark:border-amber-900/35' }
+                    : { label: 'SIN COMPROBANTE', cls: 'bg-gray-100 text-gray-600 dark:bg-zinc-800 dark:text-zinc-400 border-gray-200 dark:border-zinc-700' };
+                  const igvLabel = latestFactura?.detalles?.afectacionIgv === 'gravado'
+                    ? `Incluye I.G.V. (18%)${latestFactura.detalles?.igvMonto ? `: S/. ${Number(latestFactura.detalles.igvMonto).toFixed(2)}` : ''}`
+                    : latestFactura?.detalles?.afectacionIgv === 'exonerado'
+                      ? 'Exonerado de I.G.V. (servicio educativo)'
+                      : latestFactura ? 'Afectación según comprobante' : 'Precio del servicio registrado';
+                  const totalAmount = latestFactura ? Number(latestFactura.monto) : servicePrice;
 
                   return (
                     <div className="mt-5 space-y-4 animate-in fade-in duration-200">
@@ -2934,10 +2982,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                         <div className="flex justify-between items-start border-b border-gray-150 dark:border-zinc-850 pb-3">
                           <div>
                             <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-650 dark:text-indigo-400">BOLETA OFICIAL DE MATRICULA</h4>
-                            <p className="text-[10px] text-gray-400 font-mono mt-0.5">ID: BOL-EST-{selectedStudent.dni || "00000000"}</p>
+                            <p className="text-[10px] text-gray-400 font-mono mt-0.5">
+                              {latestFactura
+                                ? `${latestFactura.detalles?.serieCorrelativo || latestFactura.id} · ${new Date(latestFactura.created_at).toLocaleDateString('es-PE')}`
+                                : 'Aún no se ha emitido un comprobante para este estudiante'}
+                            </p>
                           </div>
-                          <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-100/35 dark:border-emerald-900/35">
-                            PAGADO / ACTIVO
+                          <span className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border ${paymentBadge.cls}`}>
+                            {paymentBadge.label}
                           </span>
                         </div>
 
@@ -2949,15 +3001,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                           </div>
                           <div>
                             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">D.N.I. / Documento</span>
-                            <span className="font-mono text-gray-750 dark:text-zinc-350 mt-0.5 block">{selectedStudent.dni || "No registrado - Por favor actualice su ficha"}</span>
+                            <span className="font-mono text-gray-750 dark:text-zinc-350 mt-0.5 block">{selectedStudent.dni || "No registrado"}</span>
                           </div>
                           <div>
                             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Servicio Contratado</span>
-                            <span className="font-bold text-indigo-600 dark:text-indigo-400 mt-0.5 block">{studentService?.nombre || "Matricula Regular / Libre"}</span>
+                            <span className="font-bold text-indigo-600 dark:text-indigo-400 mt-0.5 block">{studentService?.nombre || "Sin servicio asignado"}</span>
                           </div>
                           <div>
                             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Grado & Nivel</span>
-                            <span className="text-gray-750 dark:text-zinc-350 mt-0.5 block">{selectedStudent.grade} • {selectedStudent.nivel}</span>
+                            <span className="text-gray-750 dark:text-zinc-350 mt-0.5 block">{[selectedStudent.grade, selectedStudent.nivel].filter(Boolean).join(' • ') || 'No registrado'}</span>
                           </div>
                         </div>
 
@@ -2983,11 +3035,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                         {/* Pricing block */}
                         <div className="border-t border-gray-150 dark:border-zinc-850 pt-3 flex justify-between items-center bg-gray-50 dark:bg-zinc-900 -mx-4.5 -mb-4.5 p-4 rounded-b-2xl">
                           <div>
-                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Total Neto del Servicio</span>
-                            <p className="text-[10px] text-gray-400 mt-0.5">Incluye I.G.V. (18%)</p>
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                              {latestFactura ? 'Total del Comprobante' : 'Precio del Servicio'}
+                            </span>
+                            <p className="text-[10px] text-gray-400 mt-0.5">{igvLabel}</p>
+                            {pendingBalance > 0 && (
+                              <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400 mt-0.5">Saldo pendiente: S/. {pendingBalance.toFixed(2)}</p>
+                            )}
+                            {studentFacturas.length > 1 && (
+                              <p className="text-[10px] text-gray-400 mt-0.5">{studentFacturas.length} comprobantes emitidos en total</p>
+                            )}
                           </div>
                           <span className="text-lg font-black text-emerald-650 dark:text-emerald-400 font-mono">
-                            S/. {servicePrice.toFixed(2)}
+                            {totalAmount !== null && totalAmount !== undefined ? `S/. ${totalAmount.toFixed(2)}` : '—'}
                           </span>
                         </div>
                       </div>
@@ -2995,7 +3055,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                       <div className="flex justify-center pt-2">
                         <button
                           type="button"
-                          onClick={() => generateStudentBoleta(selectedStudent, studentService, linkedCourses)}
+                          onClick={() => generateStudentBoleta(selectedStudent, studentService, linkedCourses, true, latestFactura ? {
+                            transactionId: latestFactura.detalles?.serieCorrelativo || latestFactura.id,
+                            paymentStatus: (latestFactura.estado === 'pagada' ? 'PAGADO' : latestFactura.estado === 'anulada' ? 'ANULADA' : 'EMITIDA') as 'PAGADO' | 'ANULADA' | 'EMITIDA',
+                            paymentDate: latestFactura.created_at,
+                            concepto: latestFactura.concepto,
+                            amount: Number(latestFactura.monto),
+                            afectacionIgv: latestFactura.detalles?.afectacionIgv
+                          } : { paymentStatus: 'PENDIENTE' as const })}
                           className="px-5 py-2.5 bg-indigo-650 hover:bg-indigo-750 text-white rounded-xl text-xs font-extrabold shadow-md shadow-indigo-600/10 flex items-center gap-2 transition-all cursor-pointer"
                         >
                           <Download className="w-4 h-4" />
@@ -3009,19 +3076,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                 <div className="mt-6 flex justify-end gap-2.5 border-t border-gray-150 dark:border-zinc-850 pt-4">
                   <button
                     type="button"
-                    onClick={() => {
-                      alert('Descarga de Boletín simulada en formato PDF de alta fidelidad.');
+                    onClick={async () => {
+                      // Real report card from Supabase data (notas + asistencia), jsPDF loaded on demand
+                      const { generateStudentReportCardPDF } = await import('../../utils/pdfGenerator');
+                      const studentGrades = notas
+                        .filter(n => n.id_estudiante === selectedStudent.id)
+                        .map(n => {
+                          const course = cursos.find(c => c.id === n.id_curso);
+                          const prof = teachers.find(t => t.id === n.id_profesor);
+                          return {
+                            curso: course?.nombre || 'Curso no encontrado',
+                            docente: prof ? `${prof.nombre} ${prof.apellido}` : 'Docente no encontrado',
+                            nota: n.nota_numerica ?? null,
+                            detalle: n.nota_cuantitativa || '',
+                            fecha: n.created_at
+                          };
+                        });
+                      const sessions = attendance.filter(r => r.students?.some(st => st.studentId === selectedStudent.id));
+                      generateStudentReportCardPDF({
+                        student: selectedStudent,
+                        serviceName: servicios.find(sv => sv.id === selectedStudent.servicioId)?.nombre,
+                        grades: studentGrades,
+                        attendance: {
+                          total: sessions.length,
+                          present: sessions.filter(r => r.students.find(st => st.studentId === selectedStudent.id)?.present === true).length
+                        }
+                      });
                     }}
                     className={`px-4 py-2 rounded-xl text-xs font-bold text-white ${cl.primaryBg} ${cl.primaryHoverBg} transition-all`}
                   >
-                    Exportar PDF
+                    Boletín de Notas (PDF)
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedStudent(null)}
                     className="px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-gray-700 dark:text-zinc-300 rounded-xl text-xs font-semibold transition-all"
                   >
-                    Cerrar Boleta
+                    Cerrar
                   </button>
                 </div>
               </motion.div>
@@ -3588,7 +3679,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                           required
                           type="text"
                           placeholder="Ej. 987654321"
-                          value={newStudentData.contacto}
+                          value={newStudentData.contacto || ''}
                           onChange={(e) => setNewStudentData({ ...newStudentData, contacto: e.target.value as any })}
                           className={`w-full p-2 py-2.5 text-xs bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-900 dark:text-white rounded-xl outline-none transition-all ${cl.ring}`}
                         />
@@ -3992,7 +4083,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                       required
                       type="text"
                       placeholder="Ej. 987654321"
-                      value={editStudentData.contacto}
+                      value={editStudentData.contacto || ''}
                       onChange={(e) => setEditStudentData({ ...editStudentData, contacto: e.target.value as any })}
                       className={`w-full p-2 py-2.5 text-xs bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-900 dark:text-white rounded-xl outline-none transition-all ${cl.ring}`}
                     />
