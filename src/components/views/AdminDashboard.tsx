@@ -3,24 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { useApp, splitFullNameParts } from '../../context/AppContext';
 import { supabase } from '../../lib/supabaseClient';
 import { AttendanceCalendar } from '../AttendanceCalendar';
-import { AIBoardSandbox } from '../AIBoardSandbox';
-import { AISystemReview } from '../AISystemReview';
 import { UserAvatar } from '../UserAvatar';
 import { ImageCropper } from '../ImageCropper';
 import { DeleteConfirmation } from '../DeleteConfirmation';
 import { SuccessFeedback } from '../SuccessFeedback';
-import { TeslaAIChatView } from './TeslaAIChatView';
-import { NewsAnnouncementsView } from './NewsAnnouncementsView';
-import { BovedaFacturasView } from './BovedaFacturasView';
-import { AdminAsistenciasView } from './AdminAsistenciasView';
 import { ReloadSupabaseButton } from '../ReloadSupabaseButton';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { VercelEnvConfigCard } from '../VercelEnvConfigCard';
 import { SkeletonSummaryCard } from '../Skeleton';
+import { MarkdownLite } from '../ui/MarkdownLite';
+import { Modal } from '../ui/Modal';
+import { Collapsible } from '../ui/Collapsible';
+import { SectionTabs } from '../ui/SectionTabs';
+import { KeepAlivePanel, PanelFallback } from '../ui/KeepAlivePanel';
 import { 
   lookupReniecDniClient, 
   ReniecDniResponse,
@@ -95,6 +93,15 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+
+// Heavy modules are code-split and only downloaded when their tab is opened
+const AIBoardSandbox = lazy(() => import('../AIBoardSandbox').then(m => ({ default: m.AIBoardSandbox })));
+const AISystemReview = lazy(() => import('../AISystemReview').then(m => ({ default: m.AISystemReview })));
+const TeslaAIChatView = lazy(() => import('./TeslaAIChatView').then(m => ({ default: m.TeslaAIChatView })));
+const NewsAnnouncementsView = lazy(() => import('./NewsAnnouncementsView').then(m => ({ default: m.NewsAnnouncementsView })));
+const BovedaFacturasView = lazy(() => import('./BovedaFacturasView').then(m => ({ default: m.BovedaFacturasView })));
+const AdminAsistenciasView = lazy(() => import('./AdminAsistenciasView').then(m => ({ default: m.AdminAsistenciasView })));
+const VercelEnvConfigCard = lazy(() => import('../VercelEnvConfigCard').then(m => ({ default: m.VercelEnvConfigCard })));
 
 interface AdminDashboardProps {
   activeTab: string;
@@ -171,6 +178,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
 
   // Diagnostics and Logs modal
   const [showErrorLogsModal, setShowErrorLogsModal] = useState(false);
+  const [showDbStatusModal, setShowDbStatusModal] = useState(false);
+  const [showAiSummaryModal, setShowAiSummaryModal] = useState(false);
+  const [configSection, setConfigSection] = useState<'apariencia' | 'ia' | 'seguridad' | 'datos' | 'integraciones'>('apariencia');
 
   // Active module sub-state variables
   const [studentSearch, setStudentSearch] = useState('');
@@ -744,74 +754,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
     }
   }, [vaultPasscode]);
 
-  const renderMarkdown = (text: string) => {
-    if (!text) return null;
-    const lines = text.split('\n');
-    return lines.map((line, i) => {
-      const trimmed = line.trim();
-      if (!trimmed) return <div key={i} className="h-2" />;
-      
-      if (trimmed.startsWith('### ')) {
-        return (
-          <h4 key={i} className="text-xs font-black text-indigo-700 dark:text-cyan-400 mt-3 mb-1 first:mt-0 font-sans uppercase tracking-wider flex items-center gap-1.5">
-            <span className="w-1 h-3 rounded-full bg-indigo-500 dark:bg-cyan-400" />
-            {trimmed.replace('### ', '')}
-          </h4>
-        );
-      }
-      if (trimmed.startsWith('## ') || trimmed.startsWith('# ')) {
-        return (
-          <h3 key={i} className="text-sm font-extrabold text-gray-850 dark:text-zinc-200 mt-4 mb-2 first:mt-0 font-sans tracking-tight border-b border-gray-100 dark:border-zinc-800 pb-1">
-            {trimmed.replace(/^#+\s+/, '')}
-          </h3>
-        );
-      }
-      if (trimmed.startsWith('**') && trimmed.endsWith('**')) {
-        return (
-          <p key={i} className="font-extrabold text-gray-800 dark:text-zinc-200 text-xs mt-2.5">
-            {trimmed.replace(/\*\*/g, '')}
-          </p>
-        );
-      }
-      if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-        const cleanContent = trimmed.replace(/^[-*]\s+/, '');
-        const boldMatch = cleanContent.match(/^\*\*(.*?)\*\*:(.*)$/);
-        if (boldMatch) {
-          return (
-            <li key={i} className="ml-4 list-disc text-xs text-gray-650 dark:text-zinc-350 leading-relaxed py-0.5">
-              <span className="font-extrabold text-gray-800 dark:text-zinc-100">{boldMatch[1]}:</span>
-              <span>{boldMatch[2]}</span>
-            </li>
-          );
-        }
-        return (
-          <li key={i} className="ml-4 list-disc text-xs text-gray-650 dark:text-zinc-350 leading-relaxed py-0.5">
-            {cleanContent}
-          </li>
-        );
-      }
-
-      const parts = trimmed.split('**');
-      if (parts.length > 1) {
-        return (
-          <p key={i} className="text-xs text-gray-650 dark:text-zinc-350 leading-relaxed py-0.5">
-            {parts.map((part, idx) => {
-              if (idx % 2 === 1) {
-                return <strong key={idx} className="font-extrabold text-gray-850 dark:text-white">{part}</strong>;
-              }
-              return part;
-            })}
-          </p>
-        );
-      }
-
-      return (
-        <p key={i} className="text-xs text-gray-650 dark:text-zinc-350 leading-relaxed py-0.5">
-          {trimmed}
-        </p>
-      );
-    });
-  };
+  const renderMarkdown = (text: string) => <MarkdownLite text={text} />;
 
   // Handler: Add Student (Triggers intermediate invoice modal as requested)
   const handleAddStudent = (e: React.FormEvent) => {
@@ -1204,58 +1147,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
     return (
       <div className="space-y-6">
 
-        {/* Supabase Connection Status and Diagnostics Banner */}
-        <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm backdrop-blur-md ${
-          supabaseStatus === 'connected'
-            ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800 dark:text-emerald-400'
-            : 'bg-amber-500/10 border-amber-500/20 text-amber-800 dark:text-amber-400'
-        }`}>
-          <div className="flex items-start gap-3">
-            <div className={`p-2 rounded-xl shrink-0 ${
-              supabaseStatus === 'connected' ? 'bg-emerald-500/20' : 'bg-amber-500/20'
-            }`}>
-              <Coins className="w-5 h-5 shrink-0" />
-            </div>
-            <div>
-              <div className="text-xs font-bold flex items-center gap-2 uppercase tracking-wide">
-                <span>{supabaseStatus === 'connected' ? 'Base de Datos: Sincronizada con Supabase' : 'Base de Datos: Ejecución Segura en Modo Local'}</span>
-                <span className={`inline-block w-2.5 h-2.5 rounded-full animate-pulse ${
-                  supabaseStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
-                }`} />
-              </div>
-              <p className="text-xs text-gray-500 dark:text-zinc-400 mt-1 max-w-2xl leading-normal">
-                {supabaseStatus === 'connected'
-                  ? 'Se han cargado las tablas de manera prioritaria desde Supabase. Las operaciones de lectura y escritura se sincronizarán en tiempo real.'
-                  : 'No se pudo establecer conexión estable con las tablas prioritarias de Supabase. La aplicación ha cargado la base de datos local respaldada en el dispositivo para garantizar una operatividad total sin pérdida de información.'}
-              </p>
-            </div>
+        {/* Compact database status bar (details live in a modal to keep the dashboard clean) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-gray-900 dark:text-white tracking-tight">Panel de Control</h2>
+            <p className="text-[11px] text-gray-500 dark:text-zinc-400">Resumen general del colegio y accesos rápidos.</p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {errorLogs && errorLogs.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowErrorLogsModal(true)}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition-all cursor-pointer ${
-                  supabaseStatus === 'connected'
-                    ? 'border-emerald-500/20 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-400'
-                    : 'border-amber-500/20 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-400'
-                }`}
-              >
-                <span>⚠️ Ver Registro de Errores ({errorLogs.length})</span>
-              </button>
-            )}
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={() => {
-                window.location.reload();
-              }}
-              className="text-xs font-semibold px-3 py-1.5 bg-white/40 hover:bg-white/60 dark:bg-zinc-850/40 dark:hover:bg-zinc-850/60 border border-gray-200 dark:border-zinc-700 text-gray-700 dark:text-zinc-300 rounded-lg transition-all cursor-pointer"
+              onClick={() => setShowDbStatusModal(true)}
+              title="Ver detalles de la conexión"
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-[11px] font-bold transition-all cursor-pointer ${
+                supabaseStatus === 'connected'
+                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15'
+                  : 'bg-amber-500/10 border-amber-500/25 text-amber-700 dark:text-amber-400 hover:bg-amber-500/15'
+              }`}
             >
-              Recargar Base de Datos
+              <span className={`w-2 h-2 rounded-full animate-pulse ${supabaseStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {supabaseStatus === 'connected' ? 'Supabase sincronizado' : 'Modo local'}
+              {errorLogs && errorLogs.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] leading-none">{errorLogs.length}</span>
+              )}
             </button>
           </div>
         </div>
-        
+
+        <Modal
+          open={showDbStatusModal}
+          onClose={() => setShowDbStatusModal(false)}
+          size="md"
+          icon={<Database className="w-4 h-4" />}
+          title={supabaseStatus === 'connected' ? 'Base de Datos: Sincronizada con Supabase' : 'Base de Datos: Ejecución Segura en Modo Local'}
+          subtitle="Estado de la conexión y diagnóstico"
+          footer={
+            <>
+              {errorLogs && errorLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { setShowDbStatusModal(false); setShowErrorLogsModal(true); }}
+                  className="text-xs font-semibold px-3 py-2 rounded-xl border border-amber-500/25 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-400 transition-all cursor-pointer"
+                >
+                  ⚠️ Ver Registro de Errores ({errorLogs.length})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="text-xs font-bold px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition-all cursor-pointer"
+              >
+                Recargar Base de Datos
+              </button>
+            </>
+          }
+        >
+          <p className="text-xs text-gray-600 dark:text-zinc-300 leading-relaxed">
+            {supabaseStatus === 'connected'
+              ? 'Se han cargado las tablas de manera prioritaria desde Supabase. Las operaciones de lectura y escritura se sincronizarán en tiempo real.'
+              : 'No se pudo establecer conexión estable con las tablas prioritarias de Supabase. La aplicación ha cargado la base de datos local respaldada en el dispositivo para garantizar una operatividad total sin pérdida de información.'}
+          </p>
+        </Modal>
+
         {/* Metric Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           <div className="bg-white dark:bg-zinc-900 p-5 rounded-2xl border border-gray-100 dark:border-zinc-800 flex items-center gap-4 shadow-sm interactive-hover-lift">
@@ -1373,8 +1325,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                 </button>
               </div>
             ) : aiSummaryText ? (
-              <div className="prose dark:prose-invert max-w-none text-left space-y-3 p-4 bg-white/60 dark:bg-zinc-900/60 rounded-xl border border-indigo-100/50 dark:border-zinc-800/80 backdrop-blur-sm shadow-inner overflow-hidden max-h-[350px] overflow-y-auto scrollbar-thin">
-                {renderMarkdown(aiSummaryText)}
+              <div className="space-y-3">
+                <div
+                  className="text-left p-4 bg-white/60 dark:bg-zinc-900/60 rounded-xl border border-indigo-100/50 dark:border-zinc-800/80 backdrop-blur-sm overflow-hidden max-h-[170px]"
+                  style={{ maskImage: 'linear-gradient(to bottom, black 55%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, black 55%, transparent)' }}
+                >
+                  {renderMarkdown(aiSummaryText)}
+                </div>
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAiSummaryModal(true)}
+                    className="px-4 py-1.5 text-[11px] font-bold bg-white dark:bg-zinc-800 border border-indigo-200 dark:border-zinc-700 text-indigo-700 dark:text-cyan-300 rounded-full shadow-sm hover:shadow-md transition-all cursor-pointer"
+                  >
+                    Leer informe completo
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="text-center py-6 bg-white/40 dark:bg-zinc-900/40 rounded-xl border border-dashed border-gray-200 dark:border-zinc-800">
@@ -1390,6 +1356,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
             )}
           </motion.div>
         )}
+
+        <Modal
+          open={showAiSummaryModal}
+          onClose={() => setShowAiSummaryModal(false)}
+          size="lg"
+          icon={<span className="text-[10px] font-black font-mono">AI</span>}
+          title="Estado de Hoy • Asistente Inteligente"
+          subtitle="Análisis y sugerencias generadas mediante Groq"
+        >
+          {renderMarkdown(aiSummaryText)}
+        </Modal>
 
         {/* Quick Actions Widget Area */}
         <div className="bg-white dark:bg-zinc-900 p-5 rounded-2xl border border-gray-100 dark:border-zinc-800 shadow-sm space-y-4">
@@ -1921,8 +1898,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
       );
     })()}
 
-        {/* EnlaceC AI system auditor and pending tasks checks */}
-        <AISystemReview />
+        {/* EnlaceC AI system auditor: folded by default so it only loads when requested */}
+        <Collapsible
+          storageKey="edu_admin_auditor_open"
+          icon={<ShieldCheck className="w-4 h-4" />}
+          title="Revisión del Sistema • TESLA AI Auditor"
+          subtitle="Deudas, ausencias y pagos pendientes analizados por IA"
+        >
+          <Suspense fallback={<PanelFallback label="Cargando auditor..." />}>
+            <AISystemReview />
+          </Suspense>
+        </Collapsible>
 
       </div>
     );
@@ -6830,346 +6816,394 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
      ========================================================================= */
   const renderConfiguracionValue = () => {
     return (
-      <div className="max-w-xl mx-auto bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 rounded-2xl shadow-sm p-6 space-y-6">
-        <div>
-          <h3 className="text-sm font-bold text-gray-800 dark:text-zinc-150">Ajustes del Sistema</h3>
-          <p className="text-xs text-gray-400">Modifica la apariencia del portal para ajustarse a tu estilo preferido.</p>
+      <div className="max-w-3xl mx-auto space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-gray-900 dark:text-white tracking-tight">Ajustes del Sistema</h2>
+            <p className="text-xs text-gray-500 dark:text-zinc-400">Personaliza el portal por secciones: apariencia, IA, seguridad, datos e integraciones.</p>
+          </div>
         </div>
 
-        {/* Accent colour picker circles */}
-        <div className="space-y-3">
-          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Esquema de Colores (Marca)</label>
-          <div className="grid grid-cols-2 gap-3">
-            {ACCENT_COLORS_METADATA.map((color) => {
-              const classes = getThemeClasses(color.value);
-              const isSelected = theme.accentColor === color.value;
-              return (
+        <SectionTabs
+          value={configSection}
+          onChange={setConfigSection}
+          items={[
+            { id: 'apariencia', label: 'Apariencia', icon: LayoutGrid },
+            { id: 'ia', label: 'Asistente IA', icon: Star },
+            { id: 'seguridad', label: 'Seguridad', icon: ShieldCheck },
+            { id: 'datos', label: 'Datos', icon: Database },
+            { id: 'integraciones', label: 'Integraciones', icon: Settings },
+          ]}
+        />
+
+        <div className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 rounded-2xl shadow-sm p-6 space-y-6">
+          {configSection === 'apariencia' && (
+            <>
+            {/* Accent colour picker circles */}
+            <div className="space-y-3">
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Esquema de Colores (Marca)</label>
+              <div className="grid grid-cols-2 gap-3">
+                {ACCENT_COLORS_METADATA.map((color) => {
+                  const classes = getThemeClasses(color.value);
+                  const isSelected = theme.accentColor === color.value;
+                  return (
+                    <button
+                      id={`config-color-${color.value}`}
+                      key={color.value}
+                      type="button"
+                      onClick={() => updateTheme({ accentColor: color.value })}
+                      className={`p-3 rounded-xl border flex items-center gap-3 text-left transition-all outline-none ${
+                        isSelected
+                          ? 'border-gray-900 bg-gray-50 dark:border-white dark:bg-zinc-800 font-bold'
+                          : 'border-gray-100 hover:border-gray-200 dark:border-zinc-800 dark:hover:border-zinc-750'
+                      }`}
+                    >
+                      <span 
+                        style={{ backgroundColor: color.hex }}
+                        className="w-4 h-4 rounded-full ring-2 ring-white dark:ring-zinc-900 shadow-sm"
+                      />
+                      <span className="text-xs text-gray-750 dark:text-zinc-200">{color.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Style selection */}
+            <div className="space-y-3">
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Estilo y Filosofía Visual</label>
+              <div className="grid grid-cols-1 gap-3">
+                {[
+                  { value: 'frosted-glass', label: 'Cristal Esmerilado', desc: 'Diseño moderno translúcido con desenfoque y efecto de vidrio' }
+                ].map((st) => {
+                  return (
+                    <button
+                      id={`config-style-${st.value}`}
+                      key={st.value}
+                      type="button"
+                      className="p-3 rounded-xl border text-left transition-all outline-none flex flex-col gap-1 items-start border-indigo-600 bg-indigo-50/20 dark:border-indigo-400 dark:bg-zinc-850/80 font-bold"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
+                        <span className="text-xs text-indigo-600 dark:text-indigo-400 font-extrabold">{st.label}</span>
+                      </div>
+                      <span className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight font-medium">{st.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Dark Light mode */}
+            <div className="space-y-3">
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Modo de Apariencia</label>
+              <div className="grid grid-cols-3 gap-2 bg-gray-50 dark:bg-zinc-950 p-1 rounded-xl">
+                {(['light', 'dark', 'system'] as const).map((mode) => (
+                  <button
+                    id={`config-mode-${mode}`}
+                    key={mode}
+                    type="button"
+                    onClick={() => updateTheme({ mode })}
+                    className={`py-2 text-xs font-semibold rounded-lg transition-all capitalize ${
+                      theme.mode === mode
+                        ? `${cl.primaryBg} text-white shadow-sm`
+                        : 'text-gray-500 hover:text-gray-950 dark:text-zinc-400 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    {mode === 'system' ? 'Sistema' : mode === 'light' ? 'Claro' : 'Oscuro'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-400 leading-normal">
+                El tema del sistema por defecto respetará automáticamente la configuración de brillo de tu dispositivo corporativo.
+              </p>
+            </div>
+
+            {/* Sidebar Mini-Icons option */}
+            <div className="space-y-3 pt-3 border-t border-gray-100 dark:border-zinc-800/60">
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Barra Lateral (Escritorio)</label>
+              <div className="flex items-center justify-between p-3.5 bg-gray-50 dark:bg-zinc-950 rounded-xl border border-gray-200/50 dark:border-zinc-800">
+                <div className="space-y-1 pr-4">
+                  <span className="text-xs font-bold block text-gray-800 dark:text-zinc-200">Ocultar de todo al Colapsar</span>
+                  <p className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight">
+                    Si se activa, el panel colapsado se reduce a una línea fina de adorno y solo se despliega por completo al pasar el mouse.
+                  </p>
+                </div>
                 <button
-                  id={`config-color-${color.value}`}
-                  key={color.value}
+                  id="config-sidebar-toggle-button"
                   type="button"
-                  onClick={() => updateTheme({ accentColor: color.value })}
-                  className={`p-3 rounded-xl border flex items-center gap-3 text-left transition-all outline-none ${
-                    isSelected
-                      ? 'border-gray-900 bg-gray-50 dark:border-white dark:bg-zinc-800 font-bold'
-                      : 'border-gray-100 hover:border-gray-200 dark:border-zinc-800 dark:hover:border-zinc-750'
+                  onClick={() => handleToggleSidebarHideIcons(!sidebarHideIcons)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    sidebarHideIcons ? 'bg-indigo-600' : 'bg-gray-200 dark:bg-zinc-800'
                   }`}
                 >
-                  <span 
-                    style={{ backgroundColor: color.hex }}
-                    className="w-4 h-4 rounded-full ring-2 ring-white dark:ring-zinc-900 shadow-sm"
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      sidebarHideIcons ? 'translate-x-5' : 'translate-x-0'
+                    }`}
                   />
-                  <span className="text-xs text-gray-750 dark:text-zinc-200">{color.label}</span>
                 </button>
-              );
-            })}
-          </div>
-        </div>
+              </div>
+            </div>
 
-        {/* Style selection */}
-        <div className="space-y-3">
-          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Estilo y Filosofía Visual</label>
-          <div className="grid grid-cols-1 gap-3">
-            {[
-              { value: 'frosted-glass', label: 'Cristal Esmerilado', desc: 'Diseño moderno translúcido con desenfoque y efecto de vidrio' }
-            ].map((st) => {
-              return (
+            </>
+          )}
+
+          {configSection === 'ia' && (
+            <>
+            {/* AI Daily Summary Toggle Option */}
+            <div className="space-y-3">
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Asistente de Inteligencia Artificial (IA)</label>
+              <div className="flex items-center justify-between p-3.5 bg-gray-50 dark:bg-zinc-950 rounded-xl border border-gray-200/50 dark:border-zinc-800">
+                <div className="space-y-1 pr-4">
+                  <span className="text-xs font-bold block text-gray-800 dark:text-zinc-200">Resumen del Estado de Hoy con IA</span>
+                  <p className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight">
+                    Muestra una tarjeta dinámica en la pantalla principal que recopila datos de clases, ingresos y egresos, brindando un estado diario resumido mediante Groq.
+                  </p>
+                </div>
                 <button
-                  id={`config-style-${st.value}`}
-                  key={st.value}
+                  id="config-ai-summary-toggle"
                   type="button"
-                  className="p-3 rounded-xl border text-left transition-all outline-none flex flex-col gap-1 items-start border-indigo-600 bg-indigo-50/20 dark:border-indigo-400 dark:bg-zinc-850/80 font-bold"
+                  onClick={() => handleToggleAiSummary(!showAiSummary)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    showAiSummary ? 'bg-indigo-600' : 'bg-gray-200 dark:bg-zinc-800'
+                  }`}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
-                    <span className="text-xs text-indigo-600 dark:text-indigo-400 font-extrabold">{st.label}</span>
-                  </div>
-                  <span className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight font-medium">{st.desc}</span>
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      showAiSummary ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
                 </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Dark Light mode */}
-        <div className="space-y-3">
-          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Modo de Apariencia</label>
-          <div className="grid grid-cols-3 gap-2 bg-gray-50 dark:bg-zinc-950 p-1 rounded-xl">
-            {(['light', 'dark', 'system'] as const).map((mode) => (
-              <button
-                id={`config-mode-${mode}`}
-                key={mode}
-                type="button"
-                onClick={() => updateTheme({ mode })}
-                className={`py-2 text-xs font-semibold rounded-lg transition-all capitalize ${
-                  theme.mode === mode
-                    ? `${cl.primaryBg} text-white shadow-sm`
-                    : 'text-gray-500 hover:text-gray-950 dark:text-zinc-400 dark:hover:text-zinc-200'
-                }`}
-              >
-                {mode === 'system' ? 'Sistema' : mode === 'light' ? 'Claro' : 'Oscuro'}
-              </button>
-            ))}
-          </div>
-          <p className="text-[10px] text-gray-400 leading-normal">
-            El tema del sistema por defecto respetará automáticamente la configuración de brillo de tu dispositivo corporativo.
-          </p>
-        </div>
-
-        {/* Sidebar Mini-Icons option */}
-        <div className="space-y-3 pt-3 border-t border-gray-100 dark:border-zinc-800/60">
-          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Barra Lateral (Escritorio)</label>
-          <div className="flex items-center justify-between p-3.5 bg-gray-50 dark:bg-zinc-950 rounded-xl border border-gray-200/50 dark:border-zinc-800">
-            <div className="space-y-1 pr-4">
-              <span className="text-xs font-bold block text-gray-800 dark:text-zinc-200">Ocultar de todo al Colapsar</span>
-              <p className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight">
-                Si se activa, el panel colapsado se reduce a una línea fina de adorno y solo se despliega por completo al pasar el mouse.
-              </p>
-            </div>
-            <button
-              id="config-sidebar-toggle-button"
-              type="button"
-              onClick={() => handleToggleSidebarHideIcons(!sidebarHideIcons)}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                sidebarHideIcons ? 'bg-indigo-600' : 'bg-gray-200 dark:bg-zinc-800'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                  sidebarHideIcons ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* AI Daily Summary Toggle Option */}
-        <div className="space-y-3 pt-3 border-t border-gray-100 dark:border-zinc-800/60">
-          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Asistente de Inteligencia Artificial (IA)</label>
-          <div className="flex items-center justify-between p-3.5 bg-gray-50 dark:bg-zinc-950 rounded-xl border border-gray-200/50 dark:border-zinc-800">
-            <div className="space-y-1 pr-4">
-              <span className="text-xs font-bold block text-gray-800 dark:text-zinc-200">Resumen del Estado de Hoy con IA</span>
-              <p className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight">
-                Muestra una tarjeta dinámica en la pantalla principal que recopila datos de clases, ingresos y egresos, brindando un estado diario resumido mediante Groq.
-              </p>
-            </div>
-            <button
-              id="config-ai-summary-toggle"
-              type="button"
-              onClick={() => handleToggleAiSummary(!showAiSummary)}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                showAiSummary ? 'bg-indigo-600' : 'bg-gray-200 dark:bg-zinc-800'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                  showAiSummary ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* Vault Passcode Configuration */}
-        <div className="space-y-3 pt-3 border-t border-gray-100 dark:border-zinc-800/60">
-          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Seguridad de Módulos</label>
-          <div className="p-3.5 bg-gray-50 dark:bg-zinc-950 rounded-xl border border-gray-200/50 dark:border-zinc-800 space-y-3">
-            <div className="space-y-1">
-              <span className="text-xs font-bold block text-gray-800 dark:text-zinc-200">Clave de Acceso a Bóveda de Facturas</span>
-              <p className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight">
-                Establece la clave de seguridad requerida para entrar a la Bóveda de Facturas y visualizar los comprobantes cargados en Cloudinary. Si la clave cambia, la clave por defecto 1234 quedará automáticamente invalidada y no permitirá el ingreso (seguridad real).
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5">
-              <input
-                type="text"
-                maxLength={12}
-                value={inputVaultCode}
-                onChange={(e) => setInputVaultCode(e.target.value.replace(/[^a-zA-Z0-9]/g, ''))}
-                placeholder="Ej. 1234"
-                className="w-full max-w-[200px] px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg text-xs font-mono font-bold tracking-widest text-slate-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <button
-                type="button"
-                disabled={isSavingVaultCode || !inputVaultCode.trim()}
-                onClick={async () => {
-                  if (inputVaultCode.trim().length < 4) {
-                    setVaultCodeMsg('La clave debe tener mínimo 4 caracteres.');
-                    return;
-                  }
-                  setIsSavingVaultCode(true);
-                  try {
-                    await setVaultPasscode(inputVaultCode.trim());
-                    setVaultCodeMsg('✅ Nuevo código registrado en la tabla codigo_acceso_boveda.');
-                    addNotification({
-                      title: '🔐 Seguridad de Bóveda',
-                      content: `Nuevo código registrado en codigo_acceso_boveda (${inputVaultCode.trim()}). La clave anterior ya no permitirá el ingreso.`,
-                      type: 'success'
-                    });
-                    setTimeout(() => setVaultCodeMsg(''), 4000);
-                  } catch (e: any) {
-                    setVaultCodeMsg('Error guardando clave: ' + e.message);
-                  } finally {
-                    setIsSavingVaultCode(false);
-                  }
-                }}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer flex items-center gap-1.5"
-              >
-                {isSavingVaultCode ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                Guardar Nueva Clave
-              </button>
-            </div>
-            {vaultCodeMsg && (
-              <p className={`text-xs font-bold ${vaultCodeMsg.includes('✅') ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                {vaultCodeMsg}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Database Purge & Maintenance (Strictly Preserves Usuarios) */}
-        <div className="space-y-3 pt-3 border-t border-gray-100 dark:border-zinc-800/60">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-rose-500" />
-              <label className="text-xs font-bold text-gray-900 dark:text-zinc-100 uppercase tracking-wide">
-                Limpieza y Mantenimiento de Datos
-              </label>
-            </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <ShieldCheck className="w-3 h-3" />
-              Protege Usuarios
-            </span>
-          </div>
-
-          <div className="p-4 bg-rose-500/5 dark:bg-rose-950/20 rounded-xl border border-rose-200/60 dark:border-rose-900/40 space-y-3.5">
-            <div className="space-y-1">
-              <span className="text-xs font-bold block text-rose-700 dark:text-rose-300">
-                Limpiar datos actuales (Estudiantes, Notas, Facturas, Finanzas, etc.)
-              </span>
-              <p className="text-[11px] text-gray-700 dark:text-zinc-300 leading-relaxed">
-                Este script vacía todos los registros operativos del colegio (estudiantes matriculados, notas, asistencias, sesiones, comprobantes de bóveda, caja chica, cursos y recursos).
-              </p>
-              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed flex items-center gap-1.5 mt-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>La tabla <code className="bg-emerald-100 dark:bg-emerald-950 px-1 py-0.5 rounded font-mono font-bold">usuarios</code> (profesores, administradores, contraseñas y perfiles) se preserva al 100%.</span>
-              </p>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const sqlContent = `-- SCRIPT DE LIMPIEZA TOTAL DE DATOS (PRESERVANDO TABLA USUARIOS)
-DO $$
-DECLARE
-    tbl_name text;
-    tables_to_truncate text[] := ARRAY[
-        'asistencia_estudiantes', 'attendance_records', 'attendance', 'sesiones',
-        'notas',
-        'servicio_estudiante', 'estudiante_servicio', 'estudiantes_servicios', 'estudiantes_cursos',
-        'servicio_profesor', 'servicio_curso', 'servicio_cursos', 'curso_profesor', 'espcialidades_profesor',
-        'prestaciones', 'recuperacion', 'historial',
-        'facturas',
-        'movimientos', 'movimientos_financieros', 'transactions', 'caja',
-        'recursos', 'resources', 'categorias',
-        'eventos_noticias', 'news', 'notifications',
-        'estudiantes', 'students', 'servicio', 'cursos', 'especialidades',
-        'codigo_acceso_boveda', 'boveda_codigos'
-    ];
-BEGIN
-    FOREACH tbl_name IN ARRAY tables_to_truncate LOOP
-        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = tbl_name) THEN
-            EXECUTE format('TRUNCATE TABLE public.%I RESTART IDENTITY CASCADE;', tbl_name);
-            RAISE NOTICE 'Tabla limpiada: %', tbl_name;
+            </>
+          )}
+
+          {configSection === 'seguridad' && (
+            <>
+            {/* Vault Passcode Configuration */}
+            <div className="space-y-3">
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide">Seguridad de Módulos</label>
+              <div className="p-3.5 bg-gray-50 dark:bg-zinc-950 rounded-xl border border-gray-200/50 dark:border-zinc-800 space-y-3">
+                <div className="space-y-1">
+                  <span className="text-xs font-bold block text-gray-800 dark:text-zinc-200">Clave de Acceso a Bóveda de Facturas</span>
+                  <p className="text-[10px] text-gray-400 dark:text-zinc-500 leading-tight">
+                    Establece la clave de seguridad requerida para entrar a la Bóveda de Facturas y visualizar los comprobantes cargados en Cloudinary. Si la clave cambia, la clave por defecto 1234 quedará automáticamente invalidada y no permitirá el ingreso (seguridad real).
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5">
+                  <input
+                    type="text"
+                    maxLength={12}
+                    value={inputVaultCode}
+                    onChange={(e) => setInputVaultCode(e.target.value.replace(/[^a-zA-Z0-9]/g, ''))}
+                    placeholder="Ej. 1234"
+                    className="w-full max-w-[200px] px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg text-xs font-mono font-bold tracking-widest text-slate-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={isSavingVaultCode || !inputVaultCode.trim()}
+                    onClick={async () => {
+                      if (inputVaultCode.trim().length < 4) {
+                        setVaultCodeMsg('La clave debe tener mínimo 4 caracteres.');
+                        return;
+                      }
+                      setIsSavingVaultCode(true);
+                      try {
+                        await setVaultPasscode(inputVaultCode.trim());
+                        setVaultCodeMsg('✅ Nuevo código registrado en la tabla codigo_acceso_boveda.');
+                        addNotification({
+                          title: '🔐 Seguridad de Bóveda',
+                          content: `Nuevo código registrado en codigo_acceso_boveda (${inputVaultCode.trim()}). La clave anterior ya no permitirá el ingreso.`,
+                          type: 'success'
+                        });
+                        setTimeout(() => setVaultCodeMsg(''), 4000);
+                      } catch (e: any) {
+                        setVaultCodeMsg('Error guardando clave: ' + e.message);
+                      } finally {
+                        setIsSavingVaultCode(false);
+                      }
+                    }}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer flex items-center gap-1.5"
+                  >
+                    {isSavingVaultCode ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    Guardar Nueva Clave
+                  </button>
+                </div>
+                {vaultCodeMsg && (
+                  <p className={`text-xs font-bold ${vaultCodeMsg.includes('✅') ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                    {vaultCodeMsg}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            </>
+          )}
+
+          {configSection === 'datos' && (
+            <>
+            {/* Database Purge & Maintenance (Strictly Preserves Usuarios) */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Database className="w-4 h-4 text-rose-500" />
+                  <label className="text-xs font-bold text-gray-900 dark:text-zinc-100 uppercase tracking-wide">
+                    Limpieza y Mantenimiento de Datos
+                  </label>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <ShieldCheck className="w-3 h-3" />
+                  Protege Usuarios
+                </span>
+              </div>
+
+              <div className="p-4 bg-rose-500/5 dark:bg-rose-950/20 rounded-xl border border-rose-200/60 dark:border-rose-900/40 space-y-3.5">
+                <div className="space-y-1">
+                  <span className="text-xs font-bold block text-rose-700 dark:text-rose-300">
+                    Limpiar datos actuales (Estudiantes, Notas, Facturas, Finanzas, etc.)
+                  </span>
+                  <p className="text-[11px] text-gray-700 dark:text-zinc-300 leading-relaxed">
+                    Este script vacía todos los registros operativos del colegio (estudiantes matriculados, notas, asistencias, sesiones, comprobantes de bóveda, caja chica, cursos y recursos).
+                  </p>
+                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed flex items-center gap-1.5 mt-1">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>La tabla <code className="bg-emerald-100 dark:bg-emerald-950 px-1 py-0.5 rounded font-mono font-bold">usuarios</code> (profesores, administradores, contraseñas y perfiles) se preserva al 100%.</span>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sqlContent = `-- SCRIPT DE LIMPIEZA TOTAL DE DATOS (PRESERVANDO TABLA USUARIOS)
+    DO $$
+    DECLARE
+        tbl_name text;
+        tables_to_truncate text[] := ARRAY[
+            'asistencia_estudiantes', 'attendance_records', 'attendance', 'sesiones',
+            'notas',
+            'servicio_estudiante', 'estudiante_servicio', 'estudiantes_servicios', 'estudiantes_cursos',
+            'servicio_profesor', 'servicio_curso', 'servicio_cursos', 'curso_profesor', 'espcialidades_profesor',
+            'prestaciones', 'recuperacion', 'historial',
+            'facturas',
+            'movimientos', 'movimientos_financieros', 'transactions', 'caja',
+            'recursos', 'resources', 'categorias',
+            'eventos_noticias', 'news', 'notifications',
+            'estudiantes', 'students', 'servicio', 'cursos', 'especialidades',
+            'codigo_acceso_boveda', 'boveda_codigos'
+        ];
+    BEGIN
+        FOREACH tbl_name IN ARRAY tables_to_truncate LOOP
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = tbl_name) THEN
+                EXECUTE format('TRUNCATE TABLE public.%I RESTART IDENTITY CASCADE;', tbl_name);
+                RAISE NOTICE 'Tabla limpiada: %', tbl_name;
+            END IF;
+        END LOOP;
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'codigo_acceso_boveda') THEN
+            INSERT INTO public.codigo_acceso_boveda (codigo) VALUES ('1234');
         END IF;
-    END LOOP;
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'codigo_acceso_boveda') THEN
-        INSERT INTO public.codigo_acceso_boveda (codigo) VALUES ('1234');
-    END IF;
-    RAISE NOTICE 'Limpieza completada. La tabla usuarios se mantuvo 100%% intacta.';
-END $$;
-SELECT 'usuarios' AS tabla, COUNT(*) AS registros_conservados FROM usuarios;
-`;
-                  navigator.clipboard.writeText(sqlContent);
-                  setCopiedSql(true);
-                  setTimeout(() => setCopiedSql(false), 3000);
-                }}
-                className="px-3 py-1.5 bg-white dark:bg-zinc-800 hover:bg-gray-100 dark:hover:bg-zinc-700 text-gray-800 dark:text-zinc-200 border border-gray-200 dark:border-zinc-700 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                {copiedSql ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedSql ? '¡SQL Copiado!' : 'Copiar Script SQL'}
-              </button>
+        RAISE NOTICE 'Limpieza completada. La tabla usuarios se mantuvo 100%% intacta.';
+    END $$;
+    SELECT 'usuarios' AS tabla, COUNT(*) AS registros_conservados FROM usuarios;
+    `;
+                      navigator.clipboard.writeText(sqlContent);
+                      setCopiedSql(true);
+                      setTimeout(() => setCopiedSql(false), 3000);
+                    }}
+                    className="px-3 py-1.5 bg-white dark:bg-zinc-800 hover:bg-gray-100 dark:hover:bg-zinc-700 text-gray-800 dark:text-zinc-200 border border-gray-200 dark:border-zinc-700 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    {copiedSql ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedSql ? '¡SQL Copiado!' : 'Copiar Script SQL'}
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const blob = new Blob([`-- ==============================================================================
--- SCRIPT DE LIMPIEZA TOTAL DE DATOS (PRESERVANDO LA TABLA USUARIOS)
--- ==============================================================================
-DO $$
-DECLARE
-    tbl_name text;
-    tables_to_truncate text[] := ARRAY[
-        'asistencia_estudiantes', 'attendance_records', 'attendance', 'sesiones',
-        'notas',
-        'servicio_estudiante', 'estudiante_servicio', 'estudiantes_servicios', 'estudiantes_cursos',
-        'servicio_profesor', 'servicio_curso', 'servicio_cursos', 'curso_profesor', 'espcialidades_profesor',
-        'prestaciones', 'recuperacion', 'historial',
-        'facturas',
-        'movimientos', 'movimientos_financieros', 'transactions', 'caja',
-        'recursos', 'resources', 'categorias',
-        'eventos_noticias', 'news', 'notifications',
-        'estudiantes', 'students', 'servicio', 'cursos', 'especialidades',
-        'codigo_acceso_boveda', 'boveda_codigos'
-    ];
-BEGIN
-    FOREACH tbl_name IN ARRAY tables_to_truncate LOOP
-        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = tbl_name) THEN
-            EXECUTE format('TRUNCATE TABLE public.%I RESTART IDENTITY CASCADE;', tbl_name);
-            RAISE NOTICE 'Tabla limpiada: %', tbl_name;
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const blob = new Blob([`-- ==============================================================================
+    -- SCRIPT DE LIMPIEZA TOTAL DE DATOS (PRESERVANDO LA TABLA USUARIOS)
+    -- ==============================================================================
+    DO $$
+    DECLARE
+        tbl_name text;
+        tables_to_truncate text[] := ARRAY[
+            'asistencia_estudiantes', 'attendance_records', 'attendance', 'sesiones',
+            'notas',
+            'servicio_estudiante', 'estudiante_servicio', 'estudiantes_servicios', 'estudiantes_cursos',
+            'servicio_profesor', 'servicio_curso', 'servicio_cursos', 'curso_profesor', 'espcialidades_profesor',
+            'prestaciones', 'recuperacion', 'historial',
+            'facturas',
+            'movimientos', 'movimientos_financieros', 'transactions', 'caja',
+            'recursos', 'resources', 'categorias',
+            'eventos_noticias', 'news', 'notifications',
+            'estudiantes', 'students', 'servicio', 'cursos', 'especialidades',
+            'codigo_acceso_boveda', 'boveda_codigos'
+        ];
+    BEGIN
+        FOREACH tbl_name IN ARRAY tables_to_truncate LOOP
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = tbl_name) THEN
+                EXECUTE format('TRUNCATE TABLE public.%I RESTART IDENTITY CASCADE;', tbl_name);
+                RAISE NOTICE 'Tabla limpiada: %', tbl_name;
+            END IF;
+        END LOOP;
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'codigo_acceso_boveda') THEN
+            INSERT INTO public.codigo_acceso_boveda (codigo) VALUES ('1234');
         END IF;
-    END LOOP;
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'codigo_acceso_boveda') THEN
-        INSERT INTO public.codigo_acceso_boveda (codigo) VALUES ('1234');
-    END IF;
-    RAISE NOTICE 'Limpieza completada. La tabla usuarios se mantuvo 100%% intacta.';
-END $$;
-SELECT 'usuarios' AS tabla, COUNT(*) AS registros_conservados FROM usuarios;
-`], { type: 'text/sql' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = 'limpiar_datos_excepto_usuarios.sql';
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-                className="px-3 py-1.5 bg-white dark:bg-zinc-800 hover:bg-gray-100 dark:hover:bg-zinc-700 text-gray-800 dark:text-zinc-200 border border-gray-200 dark:border-zinc-700 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <Download className="w-3.5 h-3.5 text-blue-500" />
-                Descargar .SQL
-              </button>
+        RAISE NOTICE 'Limpieza completada. La tabla usuarios se mantuvo 100%% intacta.';
+    END $$;
+    SELECT 'usuarios' AS tabla, COUNT(*) AS registros_conservados FROM usuarios;
+    `], { type: 'text/sql' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'limpiar_datos_excepto_usuarios.sql';
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="px-3 py-1.5 bg-white dark:bg-zinc-800 hover:bg-gray-100 dark:hover:bg-zinc-700 text-gray-800 dark:text-zinc-200 border border-gray-200 dark:border-zinc-700 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Download className="w-3.5 h-3.5 text-blue-500" />
+                    Descargar .SQL
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setCleanConfirmText('');
-                  setCleanDbSuccessMsg('');
-                  setShowCleanDbModal(true);
-                }}
-                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Ejecutar Limpieza en Vivo
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCleanConfirmText('');
+                      setCleanDbSuccessMsg('');
+                      setShowCleanDbModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Ejecutar Limpieza en Vivo
+                  </button>
+                </div>
+
+                {cleanDbSuccessMsg && (
+                  <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800">
+                    {cleanDbSuccessMsg}
+                  </p>
+                )}
+              </div>
             </div>
 
-            {cleanDbSuccessMsg && (
-              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800">
-                {cleanDbSuccessMsg}
-              </p>
-            )}
+            </>
+          )}
+
+          {configSection === 'integraciones' && (
+            <Suspense fallback={<PanelFallback />}>
+              <VercelEnvConfigCard />
+            </Suspense>
+          )}
+
+          <div className="pt-4 border-t border-gray-100 dark:border-zinc-850 flex items-center justify-between text-xs text-gray-450 font-mono">
+            <span>Licenciado para: Directiva Colegio</span>
+            <span className="font-bold text-gray-400">ENLACEC Prod</span>
           </div>
+
         </div>
 
         {/* Modal de confirmación de limpieza segura */}
@@ -7251,13 +7285,6 @@ SELECT 'usuarios' AS tabla, COUNT(*) AS registros_conservados FROM usuarios;
           </div>
         )}
 
-        <div className="pt-4 border-t border-gray-100 dark:border-zinc-850 flex items-center justify-between text-xs text-gray-450 font-mono">
-          <span>Licenciado para: Directiva Colegio</span>
-          <span className="font-bold text-gray-400">ENLACEC Prod</span>
-        </div>
-
-        {/* Vercel Environment Variables Manager & Diagnostic Card */}
-        <VercelEnvConfigCard />
       </div>
     );
   };
@@ -8266,48 +8293,34 @@ SELECT 'usuarios' AS tabla, COUNT(*) AS registros_conservados FROM usuarios;
 
   return (
     <div className={activeTab === 'pizarra' || activeTab === 'tesla-ai' ? "w-full h-full p-0 flex flex-col overflow-hidden" : "p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6"}>
-      {/* Persist all module states across navigation tabs */}
-      <div style={{ display: activeTab === 'inicio' ? 'block' : 'none' }}>
-        {renderInicioValue()}
-      </div>
-      <div style={{ display: activeTab === 'pizarra' ? 'flex' : 'none' }} className="w-full h-full flex flex-col flex-1 min-h-0">
+      {/* Views built from this component's state render only while active (state lives here, so nothing is lost).
+          Self-contained modules are lazy-loaded on first visit and kept alive afterwards to preserve their internal state. */}
+      {activeTab === 'inicio' && renderInicioValue()}
+      {activeTab === 'estudiantes' && renderEstudiantesValue()}
+      {activeTab === 'docentes' && renderDocentesValue()}
+      {activeTab === 'cursos' && renderCursosValue()}
+      {activeTab === 'servicios' && renderServiciosValue()}
+      {activeTab === 'recursos' && renderRecursosValue()}
+      {activeTab === 'finanzas' && renderFinanzasValue()}
+      {activeTab === 'configuracion' && renderConfiguracionValue()}
+
+      <KeepAlivePanel active={activeTab === 'pizarra'} display="flex" className="w-full h-full flex flex-col flex-1 min-h-0">
         <AIBoardSandbox />
-      </div>
-      <div style={{ display: activeTab === 'tesla-ai' ? 'flex' : 'none' }} className="w-full h-full flex flex-col flex-1 min-h-0">
+      </KeepAlivePanel>
+      <KeepAlivePanel active={activeTab === 'tesla-ai'} display="flex" className="w-full h-full flex flex-col flex-1 min-h-0">
         <TeslaAIChatView />
-      </div>
-      <div style={{ display: activeTab === 'estudiantes' ? 'block' : 'none' }}>
-        {renderEstudiantesValue()}
-      </div>
-      <div style={{ display: activeTab === 'docentes' ? 'block' : 'none' }}>
-        {renderDocentesValue()}
-      </div>
-      <div style={{ display: activeTab === 'asistencias' ? 'block' : 'none' }}>
+      </KeepAlivePanel>
+      <KeepAlivePanel active={activeTab === 'asistencias'}>
         <AdminAsistenciasView onChangeTab={onChangeTab} />
-      </div>
-      <div style={{ display: activeTab === 'cursos' ? 'block' : 'none' }}>
-        {renderCursosValue()}
-      </div>
-      <div style={{ display: activeTab === 'servicios' ? 'block' : 'none' }}>
-        {renderServiciosValue()}
-      </div>
-      <div style={{ display: activeTab === 'recursos' ? 'block' : 'none' }}>
-        {renderRecursosValue()}
-      </div>
-      <div style={{ display: activeTab === 'finanzas' ? 'block' : 'none' }}>
-        {renderFinanzasValue()}
-      </div>
-      <div style={{ display: activeTab === 'facturas' ? 'block' : 'none' }}>
+      </KeepAlivePanel>
+      <KeepAlivePanel active={activeTab === 'facturas'}>
         <ErrorBoundary fallbackTitle="Error al cargar la Bóveda de Facturas">
           <BovedaFacturasView />
         </ErrorBoundary>
-      </div>
-      <div style={{ display: activeTab === 'avisos' ? 'block' : 'none' }}>
+      </KeepAlivePanel>
+      <KeepAlivePanel active={activeTab === 'avisos'}>
         <NewsAnnouncementsView />
-      </div>
-      <div style={{ display: activeTab === 'configuracion' ? 'block' : 'none' }}>
-        {renderConfiguracionValue()}
-      </div>
+      </KeepAlivePanel>
 
       <AnimatePresence>
         {selectedTeacher && (

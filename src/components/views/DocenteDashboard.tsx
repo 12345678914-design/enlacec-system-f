@@ -3,14 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
+import { Collapsible } from '../ui/Collapsible';
+import { KeepAlivePanel, PanelFallback } from '../ui/KeepAlivePanel';
 import { useApp } from '../../context/AppContext';
-import { AIBoardSandbox } from '../AIBoardSandbox';
-import { AISystemReview } from '../AISystemReview';
-import { TeslaAIChatView } from './TeslaAIChatView';
-import { NewsAnnouncementsView } from './NewsAnnouncementsView';
 import { ReloadSupabaseButton } from '../ReloadSupabaseButton';
-import { VercelEnvConfigCard } from '../VercelEnvConfigCard';
 import { uploadToCloudinaryClient } from '../../services/clientServices';
 import { AttendanceRecord, StudentAttendanceInstance, AccentColor, ResourceItem, Factura } from '../../types';
 import { getThemeClasses } from '../../lib/themeUtils';
@@ -59,6 +56,13 @@ import {
   Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+
+// Heavy modules are code-split and only downloaded when needed
+const AIBoardSandbox = lazy(() => import('../AIBoardSandbox').then(m => ({ default: m.AIBoardSandbox })));
+const AISystemReview = lazy(() => import('../AISystemReview').then(m => ({ default: m.AISystemReview })));
+const TeslaAIChatView = lazy(() => import('./TeslaAIChatView').then(m => ({ default: m.TeslaAIChatView })));
+const NewsAnnouncementsView = lazy(() => import('./NewsAnnouncementsView').then(m => ({ default: m.NewsAnnouncementsView })));
+const VercelEnvConfigCard = lazy(() => import('../VercelEnvConfigCard').then(m => ({ default: m.VercelEnvConfigCard })));
 
 interface DocenteDashboardProps {
   activeTab: string;
@@ -599,8 +603,17 @@ export const DocenteDashboard: React.FC<DocenteDashboardProps> = ({ activeTab, o
 
         </div>
 
-        {/* EnlaceC AI system auditor and pending tasks review */}
-        <AISystemReview />
+        {/* EnlaceC AI system auditor: folded by default, loads on demand */}
+        <Collapsible
+          storageKey="edu_docente_auditor_open"
+          icon={<Sparkles className="w-4 h-4" />}
+          title="Revisión Inteligente • TESLA AI"
+          subtitle="Pendientes, ausencias y pagos analizados por IA"
+        >
+          <Suspense fallback={<PanelFallback label="Cargando auditor..." />}>
+            <AISystemReview />
+          </Suspense>
+        </Collapsible>
 
       </div>
     );
@@ -1349,8 +1362,17 @@ export const DocenteDashboard: React.FC<DocenteDashboardProps> = ({ activeTab, o
           <span className="font-bold text-gray-400">ENLACEC v1.2</span>
         </div>
 
-        {/* Vercel Environment Variables Manager & Diagnostic Card */}
-        <VercelEnvConfigCard />
+        {/* Vercel environment diagnostics: advanced, folded by default */}
+        <Collapsible
+          storageKey="edu_docente_env_open"
+          icon={<Settings className="w-4 h-4" />}
+          title="Integraciones y Variables de Entorno"
+          subtitle="Diagnóstico avanzado de claves (Vercel)"
+        >
+          <Suspense fallback={<PanelFallback />}>
+            <VercelEnvConfigCard />
+          </Suspense>
+        </Collapsible>
       </div>
     );
   };
@@ -2359,37 +2381,25 @@ export const DocenteDashboard: React.FC<DocenteDashboardProps> = ({ activeTab, o
      ========================================================================= */
   return (
     <div className={activeTab === 'pizarra' || activeTab === 'tesla-ai' ? "w-full h-full p-0 flex flex-col overflow-hidden" : "p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6"}>
-      {/* Persist all modules across tab switching so state, inputs, and filters are never lost */}
-      <div style={{ display: activeTab === 'inicio' ? 'block' : 'none' }}>
-        {renderInicioValue()}
-      </div>
-      <div style={{ display: activeTab === 'pizarra' ? 'flex' : 'none' }} className="w-full h-full flex flex-col flex-1 min-h-0">
+      {/* Views built from this component's state render only while active; self-contained modules
+          are lazy-loaded on first visit and kept alive so their internal state is preserved. */}
+      {activeTab === 'inicio' && renderInicioValue()}
+      {activeTab === 'asistencias' && renderAsistenciasValue()}
+      {activeTab === 'notas' && renderNotasValue()}
+      {activeTab === 'finanzas' && renderFinanzasValue()}
+      {activeTab === 'facturas' && renderMisFacturasDocenteValue()}
+      {activeTab === 'recursos' && renderRecursosValue()}
+      {activeTab === 'configuracion' && renderConfiguracionValue()}
+
+      <KeepAlivePanel active={activeTab === 'pizarra'} display="flex" className="w-full h-full flex flex-col flex-1 min-h-0">
         <AIBoardSandbox />
-      </div>
-      <div style={{ display: activeTab === 'tesla-ai' ? 'flex' : 'none' }} className="w-full h-full flex flex-col flex-1 min-h-0">
+      </KeepAlivePanel>
+      <KeepAlivePanel active={activeTab === 'tesla-ai'} display="flex" className="w-full h-full flex flex-col flex-1 min-h-0">
         <TeslaAIChatView />
-      </div>
-      <div style={{ display: activeTab === 'asistencias' ? 'block' : 'none' }}>
-        {renderAsistenciasValue()}
-      </div>
-      <div style={{ display: activeTab === 'notas' ? 'block' : 'none' }}>
-        {renderNotasValue()}
-      </div>
-      <div style={{ display: activeTab === 'finanzas' ? 'block' : 'none' }}>
-        {renderFinanzasValue()}
-      </div>
-      <div style={{ display: activeTab === 'facturas' ? 'block' : 'none' }}>
-        {renderMisFacturasDocenteValue()}
-      </div>
-      <div style={{ display: activeTab === 'recursos' ? 'block' : 'none' }}>
-        {renderRecursosValue()}
-      </div>
-      <div style={{ display: activeTab === 'avisos' ? 'block' : 'none' }}>
+      </KeepAlivePanel>
+      <KeepAlivePanel active={activeTab === 'avisos'}>
         <NewsAnnouncementsView />
-      </div>
-      <div style={{ display: activeTab === 'configuracion' ? 'block' : 'none' }}>
-        {renderConfiguracionValue()}
-      </div>
+      </KeepAlivePanel>
     </div>
   );
 };
