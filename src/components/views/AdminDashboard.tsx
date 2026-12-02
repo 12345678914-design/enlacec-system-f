@@ -3,8 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { useApp, splitFullNameParts } from '../../context/AppContext';
+
+/** Lowercase, accent-free text used by the student search ("Sofía" matches "sofia"). */
+const normalizeSearch = (value: unknown) =>
+  String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const STUDENT_PAGE_SIZES = [25, 50, 100];
 import { supabase } from '../../lib/supabaseClient';
 import { AttendanceCalendar } from '../AttendanceCalendar';
 import { UserAvatar } from '../UserAvatar';
@@ -59,6 +65,7 @@ import {
   Search, 
   Trash2, 
   ChevronRight, 
+  ChevronLeft, 
   File, 
   Coins, 
   DollarSign, 
@@ -118,7 +125,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
     transactions, addTransaction, balance,
     attendance, updateAttendanceStatus,
     theme, updateTheme, news, addNotification,
-    errorLogs, supabaseStatus,
+    errorLogs, supabaseStatus, studentsLoadState,
     cursos, servicios, servicioCursos, servicioProfesores,
     addCourse, updateCourse, deleteCourse, addService, updateService, deleteService, linkCourseToService, unlinkCourseFromService, linkTeacherToService, unlinkTeacherFromService,
     notas, addNota, updateNota, deleteNota, facturas,
@@ -276,8 +283,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
   const [studentFilterService, setStudentFilterService] = useState<string>('todos');
   const [studentFilterGrade, setStudentFilterGrade] = useState<string>('todos');
   const [studentFilterDateFrom, setStudentFilterDateFrom] = useState<string>('');
-  const [studentFilterDateTo, setStudentFilterDateTo] = useState<string>('');
   const [studentFilterStatus, setStudentFilterStatus] = useState<'todos' | 'activo' | 'inactivo'>('todos');
+  const [studentFilterDateTo, setStudentFilterDateTo] = useState<string>('');
+
+  // ---- Student directory: debounced search, accent-free index and pagination ----
+  const [studentSearchQuery, setStudentSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setStudentSearchQuery(studentSearch), 250);
+    return () => clearTimeout(t);
+  }, [studentSearch]);
+  const [studentPageSize, setStudentPageSize] = useState(25);
+  const [isMobileView, setIsMobileView] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = () => setIsMobileView(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // One precomputed search string per student; rebuilt only when the data changes, not per keystroke
+  const studentSearchIndex = useMemo(() => {
+    const serviceNames = new Map(servicios.map(sv => [sv.id, sv.nombre || '']));
+    const index = new Map<string, string>();
+    for (const s of students) {
+      index.set(s.id, normalizeSearch([
+        s.name || `${s.nombre || ''} ${s.apellido || ''}`,
+        s.dni,
+        s.email,
+        s.grade || s.grado,
+        s.nivel,
+        s.servicioId ? serviceNames.get(s.servicioId) : ''
+      ].filter(Boolean).join(' ')));
+    }
+    return index;
+  }, [students, servicios]);
+
+  const filteredStudents = useMemo(() => {
+    const terms = normalizeSearch(studentSearchQuery).split(/\s+/).filter(Boolean);
+    const result = students.filter(s => {
+      // 1. Text search: every word must appear (name, surname, DNI, email, grade or service)
+      if (terms.length > 0) {
+        const haystack = studentSearchIndex.get(s.id) || '';
+        if (!terms.every(t => haystack.includes(t))) return false;
+      }
+      // 2. Service
+      if (studentFilterService !== 'todos' && s.servicioId !== studentFilterService) return false;
+      // 3. Grade
+      if (studentFilterGrade !== 'todos') {
+        const studentGrade = String(s.grado || parseInt(s.grade || '0') || '');
+        if (studentGrade !== studentFilterGrade) return false;
+      }
+      // 4. Status
+      if (studentFilterStatus !== 'todos') {
+        const isActive = s.estado !== undefined ? s.estado : (s.status === 'active');
+        if (studentFilterStatus === 'activo' && !isActive) return false;
+        if (studentFilterStatus === 'inactivo' && isActive) return false;
+      }
+      // 5. Enrollment date range
+      if (studentFilterDateFrom || studentFilterDateTo) {
+        if (!s.created_at) return false;
+        const studentDate = s.created_at.split('T')[0];
+        if (studentFilterDateFrom && studentDate < studentFilterDateFrom) return false;
+        if (studentFilterDateTo && studentDate > studentFilterDateTo) return false;
+      }
+      return true;
+    });
+    // Newest enrollments first
+    return result.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  }, [students, studentSearchIndex, studentSearchQuery, studentFilterService, studentFilterGrade, studentFilterStatus, studentFilterDateFrom, studentFilterDateTo]);
+
+  // The page belongs to the current criteria: any change of search/filters/page size starts at page 1
+  // in the same render (no flash of a stale page)
+  const studentCriteriaKey = [studentSearchQuery, studentFilterService, studentFilterGrade, studentFilterStatus, studentFilterDateFrom, studentFilterDateTo, studentPageSize].join('|');
+  const [studentPageState, setStudentPageState] = useState({ key: studentCriteriaKey, page: 1 });
+  const studentPage = studentPageState.key === studentCriteriaKey ? studentPageState.page : 1;
+  const setStudentPage = (page: number) => setStudentPageState({ key: studentCriteriaKey, page });
   const [showStudentFilters, setShowStudentFilters] = useState<boolean>(false);
 
   // Teacher Advanced Filters
@@ -1919,49 +2001,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
      MODULE: ESTUDIANTES (STUDENT CONTROL + REPORT CARD)
      ========================================================================= */
   const renderEstudiantesValue = () => {
-    // Comprehensive Student Filtering
-    const filtered = students.filter(s => {
-      // 1. Text Search (Name, DNI, Email, Grade)
-      const fullName = (s.name || `${s.nombre || ''} ${s.apellido || ''}`).toLowerCase();
-      const dniStr = String(s.dni || '').toLowerCase();
-      const emailStr = (s.email || '').toLowerCase();
-      const gradeStr = String(s.grade || `${s.grado || ''}`).toLowerCase();
-      const searchMatch = !studentSearch || 
-        fullName.includes(studentSearch.toLowerCase()) ||
-        dniStr.includes(studentSearch.toLowerCase()) ||
-        emailStr.includes(studentSearch.toLowerCase()) ||
-        gradeStr.includes(studentSearch.toLowerCase());
-
-      if (!searchMatch) return false;
-
-      // 2. Service Filter
-      if (studentFilterService !== 'todos') {
-        if (s.servicioId !== studentFilterService) return false;
-      }
-
-      // 3. Grade Filter
-      if (studentFilterGrade !== 'todos') {
-        const studentGrade = String(s.grado || parseInt(s.grade || '0') || '');
-        if (studentGrade !== studentFilterGrade) return false;
-      }
-
-      // 4. Status Filter
-      if (studentFilterStatus !== 'todos') {
-        const isActive = s.estado !== undefined ? s.estado : (s.status === 'active');
-        if (studentFilterStatus === 'activo' && !isActive) return false;
-        if (studentFilterStatus === 'inactivo' && isActive) return false;
-      }
-
-      // 5. Date Matriculado Filter
-      if (studentFilterDateFrom || studentFilterDateTo) {
-        if (!s.created_at) return false;
-        const studentDate = s.created_at.split('T')[0];
-        if (studentFilterDateFrom && studentDate < studentFilterDateFrom) return false;
-        if (studentFilterDateTo && studentDate > studentFilterDateTo) return false;
-      }
-
-      return true;
-    });
+    // Filtering is memoized above (filteredStudents); only the current page is rendered
+    const filtered = filteredStudents;
+    const totalStudentPages = Math.max(1, Math.ceil(filtered.length / studentPageSize));
+    const currentStudentPage = Math.min(studentPage, totalStudentPages);
+    const pageStart = (currentStudentPage - 1) * studentPageSize;
+    const pageStudents = filtered.slice(pageStart, pageStart + studentPageSize);
 
     const activeFilterCount = (studentFilterService !== 'todos' ? 1 : 0) +
       (studentFilterGrade !== 'todos' ? 1 : 0) +
@@ -1983,7 +2028,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
               type="text"
               value={studentSearch}
               onChange={(e) => setStudentSearch(e.target.value)}
-              placeholder="Buscar por nombre, DNI o curso..."
+              placeholder="Buscar por nombre, DNI, grado o servicio..."
               className={`w-full pl-9 pr-4 py-2 text-xs bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-900 dark:text-white rounded-xl outline-none transition-all ${cl.ring}`}
             />
           </div>
@@ -2215,9 +2260,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
           </motion.div>
         )}
 
-        {/* Responsive Student List cards for mobile, table for desktop */}
+        {/* Progressive load indicator (students arrive from Supabase in pages of 1000) */}
+        {!studentsLoadState.done && studentsLoadState.loaded > 0 && (
+          <div className="flex items-center gap-2 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 rounded-xl px-3 py-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Cargando estudiantes desde la base de datos… {studentsLoadState.loaded.toLocaleString('es-PE')} recibidos. La búsqueda se actualiza sola al terminar.
+          </div>
+        )}
+
+        {/* Responsive Student List: only one layout is mounted (cards on mobile, table on desktop) */}
+        {isMobileView && (
         <div className="block md:hidden space-y-4">
-          {filtered.map((student, index) => {
+          {pageStudents.map((student, index) => {
             const isSelected = selectedStudentIds.includes(student.id);
             const studentService = servicios.find(serv => serv.id === student.servicioId);
             const isStudentActive = student.estado !== undefined ? student.estado : (student.status === 'active');
@@ -2248,7 +2302,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                       />
                     )}
                     <span className="text-[10px] font-mono font-bold text-gray-500 bg-gray-100 dark:bg-zinc-800 px-2 py-0.5 rounded-lg">
-                      Nº {index + 1}
+                      Nº {pageStart + index + 1}
                     </span>
                   </div>
                   {isStudentActive ? (
@@ -2357,8 +2411,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
             </div>
           )}
         </div>
+        )}
 
         {/* Tabular Directory with custom items */}
+        {!isMobileView && (
         <div className="hidden md:block bg-white dark:bg-zinc-900 rounded-2xl border border-gray-100 dark:border-zinc-800 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -2378,7 +2434,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-zinc-855">
-                {filtered.map((student, index) => {
+                {pageStudents.map((student, index) => {
                   const isSelected = selectedStudentIds.includes(student.id);
                   return (
                     <tr 
@@ -2415,7 +2471,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
                         </td>
                       )}
                       <td className="p-4 font-mono font-bold text-xs text-gray-500 select-all" title={student.id}>
-                        {index + 1}
+                        {pageStart + index + 1}
                       </td>
                       <td className="p-4 flex items-center gap-3">
                         <UserAvatar
@@ -2513,6 +2569,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab, onCha
             </table>
           </div>
         </div>
+        )}
+
+        {/* Pagination */}
+        {filtered.length > 0 && (
+          <div id="students-pagination" className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-zinc-900 px-4 py-3 rounded-xl border border-gray-100 dark:border-zinc-800 shadow-sm text-xs text-gray-600 dark:text-zinc-400">
+            <span>
+              Mostrando <strong className="text-gray-900 dark:text-white">{(pageStart + 1).toLocaleString('es-PE')}–{Math.min(pageStart + studentPageSize, filtered.length).toLocaleString('es-PE')}</strong> de <strong className="text-gray-900 dark:text-white">{filtered.length.toLocaleString('es-PE')}</strong>
+              {filtered.length !== students.length && <> (filtrados de {students.length.toLocaleString('es-PE')})</>}
+            </span>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1.5">
+                <select
+                  value={studentPageSize}
+                  onChange={(e) => setStudentPageSize(Number(e.target.value))}
+                  className="px-2 py-1 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 rounded-lg text-xs outline-none"
+                  aria-label="Estudiantes por página"
+                >
+                  {STUDENT_PAGE_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <span className="hidden sm:inline">por página</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setStudentPage(Math.max(1, currentStudentPage - 1))}
+                disabled={currentStudentPage <= 1}
+                className="p-1.5 rounded-lg border border-gray-200 dark:border-zinc-700 hover:bg-gray-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Página anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-semibold whitespace-nowrap">Página {currentStudentPage} de {totalStudentPages}</span>
+              <button
+                type="button"
+                onClick={() => setStudentPage(Math.min(totalStudentPages, currentStudentPage + 1))}
+                disabled={currentStudentPage >= totalStudentPages}
+                className="p-1.5 rounded-lg border border-gray-200 dark:border-zinc-700 hover:bg-gray-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Página siguiente"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* POPUP MODAL: ESTUDIANTE FOLDER REPORT (BOLETÍN ACADÉMICO COHERENTE CON REQUISITO) */}
         <AnimatePresence>

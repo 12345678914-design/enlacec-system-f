@@ -62,32 +62,9 @@ async function verifySupabaseConnection() {
         'color: inherit;'
       );
 
-      // Attempt table 2: students (English version)
-      const { data: stdData, error: stdError } = await supabase.from('students').select('id').limit(1);
-      
-      if (stdError) {
-        console.warn(
-          `${logPrefix} %cAtención de Conexión: No se pudo acceder a 'estudiantes' ni 'students' en Supabase. Se utilizará modo local.`,
-          warnStyle,
-          'color: inherit;'
-        );
-        console.warn(`${logPrefix} Detalle de la respuesta de students:`, stdError?.message || stdError);
-        
-        (window as any).supabaseDiagnostics.status = 'local_fallback';
-        (window as any).supabaseDiagnostics.error = {
-          estudiantes: estError.message,
-          students: stdError.message
-        };
-      } else {
-        console.log(
-          `${logPrefix} %c¡Conexión Exitosa con esquema en INGLÉS! Tabla 'students' encontrada y accesible (${duration}ms).`,
-          successStyle,
-          'color: inherit;'
-        );
-        (window as any).supabaseDiagnostics.status = 'connected';
-        (window as any).supabaseDiagnostics.schema = 'english';
-        (window as any).supabaseDiagnostics.latencyMs = Number(duration);
-      }
+      console.warn(`${logPrefix} No se pudo acceder a 'estudiantes' en Supabase. Se utilizará modo local.`);
+      (window as any).supabaseDiagnostics.status = 'local_fallback';
+      (window as any).supabaseDiagnostics.error = { estudiantes: estError.message };
     } else {
       console.log(
         `${logPrefix} %c¡Conexión Exitosa con esquema en ESPAÑOL! Tabla 'estudiantes' encontrada y accesible (${duration}ms).`,
