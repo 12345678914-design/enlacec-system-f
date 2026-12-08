@@ -1,762 +1,764 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Public landing page. Everything shown about programs, courses, teachers and news comes from the
+ * database (Supabase); no invented figures (quotas, percentages, prices) are displayed.
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import {
+  ArrowRight,
+  BookOpen,
+  Bot,
+  CalendarCheck,
+  ChevronDown,
+  ClipboardCheck,
+  Clock,
+  FileText,
+  GraduationCap,
+  Layers,
+  Mail,
+  MapPin,
+  Menu,
+  MessageCircle,
+  Newspaper,
+  PenTool,
+  Phone,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getThemeClasses } from '../lib/themeUtils';
 import { EnlaceCIcon } from './EnlaceCIcon';
-import { 
-  Sparkles, 
-  ArrowRight, 
-  Shield, 
-  BookOpen, 
-  Layers, 
-  TrendingUp, 
-  FlaskConical, 
-  PenTool, 
-  Users, 
-  Wallet, 
-  ChevronRight, 
-  Cpu, 
-  GraduationCap, 
-  Compass, 
-  Ruler, 
-  CheckCircle2, 
-  Calendar,
-  Sparkle,
-  Award,
-  Globe,
-  FileText,
-  Clock,
-  ChevronDown
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { Modal } from './ui/Modal';
+import { LANDING_CONTACT } from '../config/landing';
+import type { Course, Service } from '../types';
 
 interface PresentationProps {
   onStartLogin: () => void;
 }
 
+/* ------------------------------------------------------------------ helpers */
+
+const SMALL_WORDS = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en', 'para', 'a', 'con', 'o']);
+
+/** "CICLO PRE CIENCIAS DE LA SALUD" → "Ciclo Pre Ciencias de la Salud". Mixed-case names are kept. */
+const prettyName = (raw?: string) => {
+  const name = (raw || '').trim();
+  if (!name || name !== name.toUpperCase()) return name;
+  return name
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w, i) => (i > 0 && SMALL_WORDS.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
+};
+
+const formatPrice = (value?: number | null) =>
+  value === undefined || value === null || Number.isNaN(Number(value)) || Number(value) <= 0
+    ? null
+    : new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(Number(value));
+
+/** Service duration is stored in minutes. */
+const formatMinutes = (minutes?: number | null) => {
+  const m = Number(minutes || 0);
+  if (m <= 0) return null;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  if (h === 0) return `${rest} min`;
+  return rest ? `${h} h ${rest} min` : `${h} h`;
+};
+
+/** Placeholder descriptions stored in the DB ("EMPTY", "Sin descripción…") count as empty. */
+const isEmptyText = (t?: string) => !t || !t.trim() || /^(empty|sin descripci[oó]n)/i.test(t.trim());
+
+const scrollToId = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+const whatsappLink = (text: string) =>
+  LANDING_CONTACT.whatsapp ? `https://wa.me/${LANDING_CONTACT.whatsapp}?text=${encodeURIComponent(text)}` : null;
+
+/* -------------------------------------------------------------- component */
+
 export const Presentation: React.FC<PresentationProps> = ({ onStartLogin }) => {
-  const { theme } = useApp();
+  const { theme, servicios, cursos, servicioCursos, teachers, news, supabaseStatus } = useApp();
   const cl = getThemeClasses(theme.accentColor);
-  
-  // Interactive marketing options
-  const [activeTab, setActiveTab] = useState<'labs' | 'tesla' | 'curriculum'>('labs');
-  const [degreeLevel, setDegreeLevel] = useState<'high' | 'tech' | 'olympiad'>('tech');
-  const [durationMonths, setDurationMonths] = useState<number>(6);
-  const [showOfferAlert, setShowOfferAlert] = useState<boolean>(true);
+  const reduceMotion = useReducedMotion();
 
-  // Dynamic values based on tuition simulator
-  const getTuitionEstimation = () => {
-    let base = 1200;
-    if (degreeLevel === 'high') base = 950;
-    if (degreeLevel === 'olympiad') base = 1500;
-    
-    const discount = durationMonths >= 12 ? 0.20 : durationMonths >= 6 ? 0.10 : 0;
-    const finalAmount = (base * durationMonths * (1 - discount)).toFixed(2);
-    const monthlyPayment = (parseFloat(finalAmount) / durationMonths).toFixed(2);
-    
-    return {
-      total: finalAmount,
-      monthly: monthlyPayment,
-      saved: (base * durationMonths * discount).toFixed(2),
-      discountPercentage: discount * 100
-    };
-  };
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [openProgram, setOpenProgram] = useState<Service | null>(null);
+  const [showAllCourses, setShowAllCourses] = useState(false);
 
-  const tuition = getTuitionEstimation();
+  const isLoading = supabaseStatus === 'loading';
 
-  // Bullet points for why to join ENLACEC
-  const academyPerks = [
-    {
-      icon: <Award className="w-5 h-5 text-indigo-500" />,
-      title: "Certificación Científica Oficial",
-      desc: "Todas nuestras rutas cuentan con validez curricular internacional y convenios de ingreso directo a universidades de ingeniería."
-    },
-    {
-      icon: <Cpu className="w-5 h-5 text-cyan-400" />,
-      title: "Clases guiadas por IA Tesla",
-      desc: "Cada estudiante dispone de Tesla, un tutor analítico con red de conocimiento profundo para resolver dudas de física, química y matemáticas en segundos."
-    },
-    {
-      icon: <FlaskConical className="w-5 h-5 text-emerald-500" />,
-      title: "Laboratorios Virtuales Propios",
-      desc: "Simuladores cinemáticos interactivos, tablas periódicas integradas, y tableros interactivos para pruebas experimentales."
-    },
-    {
-      icon: <Wallet className="w-5 h-5 text-amber-500" />,
-      title: "Sistema de Becas al Talento",
-      desc: "Financiamiento inmediato de hasta el 50% de la matrícula aplicando en nuestra prueba de suficiencia académica."
+  // Courses of each program, from the servicio_curso relation
+  const coursesByService = useMemo(() => {
+    const byId = new Map(cursos.map(c => [c.id, c]));
+    const map = new Map<string, Course[]>();
+    for (const link of servicioCursos) {
+      const sid = link.servicioId || link.servicio_id;
+      const course = byId.get(link.cursoId || link.curso_id);
+      if (!sid || !course) continue;
+      const list = map.get(sid) || [];
+      if (!list.some(c => c.id === course.id)) list.push(course);
+      map.set(sid, list);
     }
+    return map;
+  }, [cursos, servicioCursos]);
+
+  // Programs that include each course
+  const servicesByCourse = useMemo(() => {
+    const map = new Map<string, Service[]>();
+    for (const s of servicios) {
+      for (const c of coursesByService.get(s.id) || []) {
+        map.set(c.id, [...(map.get(c.id) || []), s]);
+      }
+    }
+    return map;
+  }, [servicios, coursesByService]);
+
+  const programs = useMemo(
+    () => [...servicios].sort((a, b) => (coursesByService.get(b.id)?.length || 0) - (coursesByService.get(a.id)?.length || 0)),
+    [servicios, coursesByService]
+  );
+  const featured = programs[0];
+
+  const sortedCourses = useMemo(
+    () => [...cursos].sort((a, b) => prettyName(a.nombre).localeCompare(prettyName(b.nombre), 'es')),
+    [cursos]
+  );
+  const visibleCourses = showAllCourses ? sortedCourses : sortedCourses.slice(0, 12);
+
+  const teacherCount = teachers.filter(t => !/admin|director/i.test(String(t.rol || ''))).length;
+  const latestNews = news.slice(0, 3);
+
+  const hasContact = Object.values(LANDING_CONTACT).some(v => !!v);
+  const generalWhatsapp = whatsappLink('Hola, quisiera información sobre la matrícula en ENLACEC.');
+
+  const navLinks = [
+    { id: 'programas', label: 'Programas' },
+    { id: 'cursos', label: 'Cursos' },
+    { id: 'metodologia', label: 'Metodología' },
+    { id: 'matricula', label: 'Matrícula' },
+    ...(latestNews.length ? [{ id: 'novedades', label: 'Novedades' }] : []),
   ];
 
-  return (
-    <div className={`min-h-screen ${cl.appBg} text-gray-950 dark:text-zinc-50 transition-colors duration-300 relative overflow-x-hidden font-sans pb-24`}>
-      
-      {/* BACKGROUND GRAPHIC AMBIENCE */}
-      {/* Top radial mesh */}
-      <motion.div 
-        animate={{ 
-          scale: [1, 1.08, 1],
-          x: [0, 15, 0],
-          y: [0, -20, 0]
-        }}
-        transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
-        className={`absolute top-[-300px] left-[-150px] w-[800px] h-[800px] ${cl.meshBg1} rounded-full blur-[140px] pointer-events-none z-0 opacity-80`}
-      />
-      {/* Mid mesh */}
-      <motion.div 
-        animate={{ 
-          scale: [1, 1.15, 1],
-          x: [0, -30, 0],
-          y: [0, 30, 0]
-        }}
-        transition={{ duration: 14, repeat: Infinity, ease: "easeInOut", delay: 1 }}
-        className={`absolute top-[35%] right-[-150px] w-[700px] h-[700px] ${cl.meshBg2} rounded-full blur-[130px] pointer-events-none z-0 opacity-70`}
-      />
-      {/* Bottom mesh */}
-      <div className={`absolute bottom-[-100px] left-[5%] w-[600px] h-[600px] ${cl.meshBg3} rounded-full blur-[120px] pointer-events-none z-0 opacity-60`} />
+  const reveal = reduceMotion
+    ? {}
+    : {
+        initial: { opacity: 0, y: 18 },
+        whileInView: { opacity: 1, y: 0 },
+        viewport: { once: true, margin: '-60px' },
+        transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] as const },
+      };
 
-      {/* Floating Ambient Atoms Icons with hover reactivity */}
-      <div className="absolute top-[20%] left-[8%] animate-bounce pointer-events-none opacity-20 z-0">
-        <Sparkle className="w-8 h-8 text-indigo-400" />
-      </div>
-      <div className="absolute top-[55%] left-[2%] animate-pulse pointer-events-none opacity-25 z-0">
-        <Globe className="w-12 h-12 text-teal-400" />
-      </div>
-      <div className="absolute top-[75%] right-[5%] animate-bounce pointer-events-none opacity-20 z-0">
-        <Sparkle className="w-10 h-10 text-emerald-400" />
-      </div>
+  const stats = [
+    { value: servicios.length, label: servicios.length === 1 ? 'programa' : 'programas', icon: Layers },
+    { value: cursos.length, label: cursos.length === 1 ? 'curso' : 'cursos', icon: BookOpen },
+    { value: teacherCount, label: teacherCount === 1 ? 'docente' : 'docentes', icon: Users },
+  ].filter(s => s.value > 0);
 
-      {/* FIXED ANNOUNCEMENT POPUP (Cupos Limitados) */}
-      <AnimatePresence>
-        {showOfferAlert && (
-          <motion.div 
-            initial={{ opacity: 0, y: -50 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -50 }}
-            className="bg-indigo-900 border-b border-indigo-800 text-white text-xs py-2.5 px-4 sticky top-0 z-[60] flex items-center justify-between shadow-md"
-          >
-            <div className="max-w-6xl mx-auto w-full flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-6 font-semibold">
-              <span className="flex items-center gap-2">
-                <span className="bg-emerald-500 text-black text-[9px] font-black uppercase px-2 py-0.5 rounded-full tracking-wider animate-pulse">
-                  ÚLTIMOS CUPOS
-                </span>
-                <span>¡Periodo de Matrícula Regular 2026 abierto! Descuento de hasta 20% en planes anuales.</span>
-              </span>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onStartLogin}
-                  className="bg-white text-indigo-950 px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-indigo-50 active:scale-95 transition-all"
-                >
-                  Postular Ahora →
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => setShowOfferAlert(false)}
-                  className="text-white/60 hover:text-white font-bold ml-1.5"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-          </motion.div>
+  const methodology = [
+    {
+      icon: ClipboardCheck,
+      title: 'Evaluación continua',
+      desc: 'Cada curso registra sus notas y el promedio se calcula automáticamente, para detectar a tiempo qué reforzar.',
+    },
+    {
+      icon: CalendarCheck,
+      title: 'Asistencia por sesión',
+      desc: 'Los docentes registran la asistencia de cada clase; el historial del estudiante queda disponible mes a mes.',
+    },
+    {
+      icon: FileText,
+      title: 'Boletín y boleta en PDF',
+      desc: 'Entregamos el boletín de notas y los comprobantes de pago en documentos claros, listos para descargar.',
+    },
+    {
+      icon: Bot,
+      title: 'Apoyo con IA en clase',
+      desc: 'Nuestros docentes usan un asistente de IA y una pizarra científica para explicar física, química y matemática paso a paso.',
+    },
+  ];
+
+  const steps = [
+    { title: 'Elige tu programa', desc: 'Revisa los programas y los cursos que incluye cada uno.' },
+    { title: 'Matricúlate', desc: 'Acércate a secretaría o escríbenos con el DNI del estudiante. Te entregamos tu boleta al momento.' },
+    { title: 'Empieza tus clases', desc: 'Desde el primer día registramos tus notas y asistencia para darte seguimiento.' },
+  ];
+
+  /* ---------------------------------------------------------------- pieces */
+
+  // Plain render helpers (not components) so re-renders don't remount them and replay animations
+  const sectionHeader = (eyebrow: string, title: string, desc?: string) => (
+    <motion.div {...reveal} className="max-w-2xl mx-auto text-center mb-12">
+      <span className={`text-xs font-bold uppercase tracking-[0.2em] ${cl.primaryText}`}>{eyebrow}</span>
+      <h2 className="mt-3 text-3xl sm:text-4xl font-black tracking-tight text-gray-900 dark:text-white">{title}</h2>
+      {desc && <p className="mt-4 text-base text-gray-600 dark:text-zinc-400 leading-relaxed">{desc}</p>}
+    </motion.div>
+  );
+
+  const programMeta = (program: Service) => {
+    const price = formatPrice(program.pago);
+    const duration = formatMinutes(program.duracion);
+    if (!price && !duration) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+        {duration && (
+          <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-zinc-400">
+            <Clock className="w-4 h-4" /> {duration}
+          </span>
         )}
-      </AnimatePresence>
+        {price && (
+          <span className="inline-flex items-center gap-1.5 font-bold text-gray-900 dark:text-white">
+            <Wallet className="w-4 h-4 text-gray-500 dark:text-zinc-400" /> {price}
+          </span>
+        )}
+      </div>
+    );
+  };
 
-      {/* HEADER NAVBAR */}
-      <header className="sticky top-0 z-50 backdrop-blur-md bg-white/40 dark:bg-zinc-950/40 border-b border-white/20 dark:border-zinc-900/30 px-6 py-4 shadow-sm">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <motion.div 
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5 }}
-            className="flex items-center gap-3 select-none"
-          >
-            <div className={`p-2 bg-gradient-to-tr ${cl.gradient} rounded-2xl shadow-xl flex items-center justify-center border border-white/20`}>
-              <EnlaceCIcon className="w-8 h-8 text-white" />
-            </div>
-            <div>
-              <span className="text-xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-gray-900 via-indigo-950 to-indigo-750 dark:from-white dark:via-zinc-150 dark:to-indigo-300">
-                ACADEMIA ENLACEC
-              </span>
-              <p className="text-[9px] font-black uppercase tracking-widest text-indigo-600 dark:text-cyan-400">Excelencia Científica</p>
-            </div>
-          </motion.div>
+  /* ---------------------------------------------------------------- render */
 
-          <motion.div 
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-            className="flex items-center gap-4"
-          >
-            <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 bg-white/50 dark:bg-zinc-900/65 backdrop-blur-md border border-gray-150 dark:border-white/5 rounded-full text-xs font-mono font-bold shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              Matrículas Disponibles: 14 Cupos
+  return (
+    <div className="min-h-screen bg-white dark:bg-zinc-950 text-gray-900 dark:text-zinc-100 font-sans overflow-x-hidden">
+      {/* ============================== NAV ============================== */}
+      <header className="sticky top-0 z-40 bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xl border-b border-gray-100 dark:border-zinc-800/80">
+        <nav className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-4" aria-label="Principal">
+          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="flex items-center gap-2.5 text-left">
+            <span className="w-9 h-9 rounded-xl flex items-center justify-center bg-gray-50 dark:bg-zinc-800 ring-1 ring-gray-200 dark:ring-zinc-700">
+              <EnlaceCIcon className="w-5 h-5" />
             </span>
+            <span className="leading-tight">
+              <span className="block font-black tracking-tight text-gray-900 dark:text-white">ENLACEC</span>
+              <span className="block text-[11px] text-gray-500 dark:text-zinc-400">Academia preuniversitaria</span>
+            </span>
+          </button>
+
+          <div className="hidden md:flex items-center gap-1">
+            {navLinks.map(l => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => scrollToId(l.id)}
+                className="px-3 py-2 rounded-lg text-sm font-medium text-gray-600 dark:text-zinc-300 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-white dark:hover:bg-zinc-800/70 transition-colors"
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
             <button
-              id="presentation-nav-login"
+              id="btn-landing-login"
               type="button"
               onClick={onStartLogin}
-              className={`px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest text-white transition-all shadow-lg hover:shadow-xl active:scale-95 cursor-pointer flex items-center gap-2 ${cl.primaryBg} hover:brightness-110 shadow-indigo-500/10 hover:shadow-indigo-500/20`}
+              className={`hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold text-white ${cl.primaryBg} ${cl.primaryHoverBg} transition-colors`}
             >
-              Iniciar Sesión
-              <ArrowRight className="w-4 h-4" />
+              Iniciar sesión
             </button>
-          </motion.div>
-        </div>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(o => !o)}
+              className="md:hidden p-2 rounded-lg text-gray-700 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800"
+              aria-label={menuOpen ? 'Cerrar menú' : 'Abrir menú'}
+              aria-expanded={menuOpen}
+            >
+              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
+        </nav>
+
+        {menuOpen && (
+          <div className="md:hidden border-t border-gray-100 dark:border-zinc-800 px-5 py-3 space-y-1 bg-white dark:bg-zinc-950">
+            {navLinks.map(l => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  scrollToId(l.id);
+                }}
+                className="block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-gray-700 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800"
+              >
+                {l.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onStartLogin}
+              className={`w-full mt-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white ${cl.primaryBg}`}
+            >
+              Iniciar sesión
+            </button>
+          </div>
+        )}
       </header>
 
-      {/* HERO SECTION */}
-      <section className="max-w-6xl mx-auto px-6 pt-16 pb-12 relative z-10 text-center">
-        <motion.div
-          initial={{ opacity: 0, y: 35 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-6"
-        >
-          {/* Animated Badge */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-indigo-500/10 border border-indigo-500/25 rounded-full text-xs font-bold text-indigo-700 dark:text-cyan-400 shadow-sm shadow-indigo-500/5 hover:bg-indigo-500/15 transition-all">
-            <Sparkles className="w-3.5 h-3.5 animate-pulse text-indigo-500 dark:text-cyan-400" />
-            <span>Admisión Abierta: Invierno / Primavera 2026</span>
+      <main>
+        {/* ============================== HERO ============================== */}
+        <section className="relative">
+          <div className="absolute inset-0 -z-0 pointer-events-none" aria-hidden="true">
+            <div className={`absolute -top-40 -left-32 w-[520px] h-[520px] rounded-full blur-[120px] ${cl.meshBg1}`} />
+            <div className={`absolute top-20 -right-40 w-[480px] h-[480px] rounded-full blur-[120px] ${cl.meshBg2}`} />
+            <div
+              className="absolute inset-0 opacity-[0.35] dark:opacity-[0.12]"
+              style={{
+                backgroundImage: 'radial-gradient(circle at 1px 1px, rgb(148 163 184 / 0.35) 1px, transparent 0)',
+                backgroundSize: '28px 28px',
+                maskImage: 'linear-gradient(to bottom, black, transparent 85%)',
+                WebkitMaskImage: 'linear-gradient(to bottom, black, transparent 85%)',
+              }}
+            />
           </div>
 
-          <h1 className="text-4xl sm:text-5xl md:text-6.5xl font-black tracking-tight pb-3 leading-[1.08] select-none text-gray-900 dark:text-white">
-            Forja tu Futuro en la <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 via-pink-600 to-emerald-555 dark:from-indigo-400 dark:via-cyan-400 dark:to-emerald-400">
-              Academia Científica de Élite
-            </span>
-          </h1>
-
-          <p className="max-w-3xl mx-auto text-sm md:text-base text-gray-650 dark:text-zinc-300 leading-relaxed font-semibold">
-            Únete a un ecosistema educativo donde la física, la química avanzada y las matemáticas se dominan de forma intuitiva. Aprende con laboratorios dinámicos virtuales, el acompañamiento interactivo de nuestra **IA de consulta Tesla**, pizarras inteligentes estructuradas y evaluaciones automáticas en tiempo real.
-          </p>
-
-          {/* Action buttons with custom spring transitions */}
-          <div className="flex flex-col sm:flex-row justify-center items-center gap-4 pt-4">
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.98 }}
-              id="hero-btn-join-academy"
-              type="button"
-              onClick={onStartLogin}
-              className={`w-full sm:w-auto px-8 py-4 rounded-2xl text-xs font-black uppercase tracking-widest text-white shadow-xl flex items-center justify-center gap-2 cursor-pointer ${cl.primaryBg} hover:brightness-110 shadow-indigo-500/10 hover:shadow-indigo-500/25`}
-            >
-              Matricularse o Ingresar
-              <ArrowRight className="w-4 h-4" />
-            </motion.button>
-
-            <motion.a
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.98 }}
-              href="#simulador-matricula"
-              className="w-full sm:w-auto px-8 py-4 bg-white/70 dark:bg-zinc-900/60 backdrop-blur-md border border-gray-250/40 dark:border-white/5 hover:border-indigo-500/50 dark:hover:border-indigo-500/40 rounded-2xl text-xs font-black uppercase tracking-widest text-gray-700 dark:text-zinc-300 inline-flex items-center justify-center gap-2 transition-all shadow-md"
-            >
-              Simulador Tarifario
-            </motion.a>
-          </div>
-        </motion.div>
-
-        {/* Dynamic Metric Grid counters */}
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.8, delay: 0.2 }}
-          className="grid grid-cols-2 md:grid-cols-4 gap-6 max-w-4xl mx-auto mt-14 bg-white/55 dark:bg-zinc-900/40 backdrop-blur-xl border border-white/40 dark:border-white/5 rounded-[28px] p-6 shadow-xl"
-        >
-          <div className="text-center p-3 border-r border-gray-200/50 dark:border-zinc-800/80 last:border-0">
-            <h3 className="text-3xl font-black font-mono text-indigo-600 dark:text-cyan-400">98.5%</h3>
-            <p className="text-[10px] uppercase font-black tracking-widest text-gray-500 dark:text-zinc-500 mt-1">Ingreso Universitario</p>
-          </div>
-          <div className="text-center p-3 border-r border-gray-200/50 dark:border-zinc-800/80 last:border-0">
-            <h3 className="text-3xl font-black font-mono text-amber-550 dark:text-amber-400">100%</h3>
-            <p className="text-[10px] uppercase font-black tracking-widest text-gray-500 dark:text-zinc-500 mt-1">Clases Grabadas con Guía IA</p>
-          </div>
-          <div className="text-center p-3 border-r border-gray-200/50 dark:border-zinc-800/80 last:border-0">
-            <h3 className="text-3xl font-black font-sans text-rose-500">24/7</h3>
-            <p className="text-[10px] uppercase font-black tracking-widest text-gray-500 dark:text-zinc-500 mt-1">Respuesta de Dudas</p>
-          </div>
-          <div className="text-center p-3">
-            <h3 className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">&lt; 15</h3>
-            <p className="text-[10px] uppercase font-black tracking-widest text-gray-500 dark:text-zinc-500 mt-1">Alumnos por Cátedra</p>
-          </div>
-        </motion.div>
-
-        {/* Scroll Indicator */}
-        <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.8, duration: 0.6 }}
-          className="mt-14 flex justify-center"
-        >
-          <a
-            href="#perks-section"
-            className="group flex flex-col items-center gap-2 text-xs font-bold text-gray-400 dark:text-zinc-500 hover:text-indigo-600 dark:hover:text-cyan-405 transition-colors cursor-pointer"
-          >
-            <span className="uppercase tracking-[0.2em] font-mono text-[9px]">Explorar Beneficios</span>
+          <div className="relative max-w-6xl mx-auto px-5 pt-16 pb-20 sm:pt-24 sm:pb-28 grid lg:grid-cols-[1.1fr_0.9fr] gap-12 lg:gap-16 items-center">
             <motion.div
-              animate={{ y: [0, 8, 0] }}
-              transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-              className="p-2 rounded-full bg-white/50 dark:bg-zinc-900/60 border border-gray-250/20 dark:border-zinc-800/60 shadow-sm group-hover:border-indigo-500/30 dark:group-hover:border-cyan-500/30 group-hover:shadow-md transition-all"
+              initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             >
-              <ChevronDown className="w-4 h-4 text-gray-500 dark:text-zinc-400 group-hover:text-indigo-600 dark:group-hover:text-cyan-455" />
-            </motion.div>
-          </a>
-        </motion.div>
-      </section>
-
-      {/* DETAILED PERKS SECTION */}
-      <section id="perks-section" className="max-w-6xl mx-auto px-6 py-12 relative z-10 scroll-mt-24">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-          
-          {/* Left Block: Interactive Features list with smooth slide effects */}
-          <motion.div 
-            initial={{ opacity: 0, x: -50 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            viewport={{ once: true, margin: "-100px" }}
-            transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-            className="space-y-6 text-left"
-          >
-            <div className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-cyan-450 font-mono">¿Por qué estudiar en ENLACEC?</span>
-              <h2 className="text-3xl font-black tracking-tight leading-none text-gray-950 dark:text-white">
-                Un Modelo Académico de Última Generación
-              </h2>
-              <p className="text-sm text-gray-650 dark:text-zinc-400 leading-normal">
-                Nuestra plataforma unifica la gestión de tus calificaciones, ascesos rápidos y laboratorios interactivos en un diseño unificado y amigable para el alumno y docente.
+              <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold ${cl.lightBg}`}>
+                <GraduationCap className="w-3.5 h-3.5" />
+                Preparación preuniversitaria y nivelación
+              </span>
+              <h1 className="mt-6 text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.05] text-gray-900 dark:text-white">
+                Tu ingreso a la universidad,{' '}
+                <span className={`bg-gradient-to-r ${cl.gradient} bg-clip-text text-transparent`}>con un plan claro.</span>
+              </h1>
+              <p className="mt-6 text-lg text-gray-600 dark:text-zinc-400 leading-relaxed max-w-xl">
+                Clases por curso con docentes especializados, evaluación continua y seguimiento de notas y asistencia,
+                para que estudiantes y familias sepan siempre cómo avanzan.
               </p>
-            </div>
 
-            <div className="space-y-4 pt-2">
-              {academyPerks.map((item, idx) => (
-                <motion.div 
-                  key={idx}
-                  initial={{ opacity: 0, x: -30 }}
-                  whileInView={{ opacity: 1, x: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.5, delay: idx * 0.1 }}
-                  className="flex gap-4 p-4 rounded-2xl bg-white/55 dark:bg-zinc-900/35 border border-gray-200/50 dark:border-zinc-800/70 hover:bg-white/80 dark:hover:bg-zinc-900/55 transition-all shadow-sm"
+              <div className="mt-8 flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={() => scrollToId('programas')}
+                  className={`inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-bold text-white shadow-lg shadow-black/5 ${cl.primaryBg} ${cl.primaryHoverBg} transition-colors`}
                 >
-                  <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-zinc-800/80 shrink-0 h-11 w-11 flex items-center justify-center">
-                    {item.icon}
+                  Ver programas <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollToId('matricula')}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-bold text-gray-800 dark:text-zinc-100 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 hover:border-gray-300 dark:hover:border-zinc-600 transition-colors"
+                >
+                  Cómo matricularme
+                </button>
+              </div>
+
+              {stats.length > 0 && (
+                <dl className="mt-12 flex flex-wrap gap-x-10 gap-y-4">
+                  {stats.map(s => (
+                    <div key={s.label} className="flex items-center gap-3">
+                      <s.icon className={`w-5 h-5 ${cl.primaryText}`} />
+                      <div>
+                        <dt className="sr-only">{s.label}</dt>
+                        <dd className="text-2xl font-black text-gray-900 dark:text-white leading-none">{s.value}</dd>
+                        <span className="text-xs text-gray-500 dark:text-zinc-400">{s.label}</span>
+                      </div>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </motion.div>
+
+            {/* Featured program card (real data) */}
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+              className="relative"
+            >
+              <div className={`absolute -inset-3 rounded-[2rem] bg-gradient-to-br ${cl.gradient} opacity-15 blur-2xl`} aria-hidden="true" />
+              <div className="relative rounded-3xl border border-gray-200/80 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 backdrop-blur shadow-xl shadow-black/5 p-7">
+                {featured ? (
+                  <>
+                    <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-zinc-400">Programa destacado</span>
+                    <h3 className="mt-2 text-2xl font-black tracking-tight text-gray-900 dark:text-white">{prettyName(featured.nombre)}</h3>
+                    {!isEmptyText(featured.descripcion) && (
+                      <p className="mt-2 text-sm text-gray-600 dark:text-zinc-400 leading-relaxed">{featured.descripcion}</p>
+                    )}
+                    {(coursesByService.get(featured.id) || []).length > 0 && (
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        {(coursesByService.get(featured.id) || []).slice(0, 7).map(c => (
+                          <span key={c.id} className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 dark:bg-zinc-800 text-gray-700 dark:text-zinc-300">
+                            {prettyName(c.nombre)}
+                          </span>
+                        ))}
+                        {(coursesByService.get(featured.id) || []).length > 7 && (
+                          <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${cl.lightBg}`}>
+                            +{(coursesByService.get(featured.id) || []).length - 7} más
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <div className="mt-6 pt-5 border-t border-gray-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-4">
+                      {programMeta(featured)}
+                      <button
+                        type="button"
+                        onClick={() => setOpenProgram(featured)}
+                        className={`inline-flex items-center gap-1.5 text-sm font-bold ${cl.primaryText} hover:underline`}
+                      >
+                        Ver detalle <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="py-6">
+                    <div className="grid grid-cols-3 gap-3" aria-hidden="true">
+                      {[BookOpen, PenTool, GraduationCap, ClipboardCheck, CalendarCheck, FileText].map((Icon, i) => (
+                        <div key={i} className={`aspect-square rounded-2xl flex items-center justify-center ${i % 2 ? 'bg-gray-50 dark:bg-zinc-800/60' : cl.lightBg}`}>
+                          <Icon className="w-7 h-7" />
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-6 text-sm text-center text-gray-500 dark:text-zinc-400">
+                      {isLoading ? 'Cargando programas…' : 'Muy pronto publicaremos nuestros programas.'}
+                    </p>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-black text-gray-900 dark:text-white">{item.title}</h4>
-                    <p className="text-xs text-gray-550 dark:text-zinc-400 mt-1 leading-relaxed">{item.desc}</p>
-                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+
+          <div className="relative flex justify-center pb-6">
+            <button
+              type="button"
+              onClick={() => scrollToId('programas')}
+              className="p-2 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-zinc-200 transition-colors"
+              aria-label="Ir a programas"
+            >
+              <ChevronDown className={`w-6 h-6 ${reduceMotion ? '' : 'animate-bounce'}`} />
+            </button>
+          </div>
+        </section>
+
+        {/* ============================== PROGRAMAS ============================== */}
+        <section id="programas" className="scroll-mt-20 py-20 sm:py-24 bg-gray-50/70 dark:bg-zinc-900/40 border-y border-gray-100 dark:border-zinc-800/70">
+          <div className="max-w-6xl mx-auto px-5">
+            {sectionHeader("Programas", "Elige el camino que se ajusta a tu meta", "Cada programa agrupa los cursos que necesitas. Revisa el detalle para ver todo lo que incluye.")}
+
+            {isLoading && programs.length === 0 ? (
+              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {[0, 1, 2].map(i => (
+                  <div key={i} className="h-64 rounded-2xl bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 animate-pulse" />
+                ))}
+              </div>
+            ) : programs.length === 0 ? (
+              <p className="text-center text-gray-500 dark:text-zinc-400">Aún no hay programas publicados.</p>
+            ) : (
+              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {programs.map((p, i) => {
+                  const list = coursesByService.get(p.id) || [];
+                  return (
+                    <motion.article
+                      key={p.id}
+                      {...reveal}
+                      transition={reduceMotion ? undefined : { duration: 0.5, delay: Math.min(i, 5) * 0.06, ease: [0.16, 1, 0.3, 1] }}
+                      className="group flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-gray-200/80 dark:border-zinc-800 p-6 hover:shadow-xl hover:shadow-black/5 hover:-translate-y-0.5 transition-all"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <span className={`w-11 h-11 rounded-xl flex items-center justify-center ${cl.lightBg}`}>
+                          <Layers className="w-5 h-5" />
+                        </span>
+                        {list.length > 0 && (
+                          <span className="text-xs font-semibold text-gray-500 dark:text-zinc-400">
+                            {list.length} {list.length === 1 ? 'curso' : 'cursos'}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="mt-5 text-lg font-black tracking-tight text-gray-900 dark:text-white">{prettyName(p.nombre)}</h3>
+                      <p className="mt-2 text-sm text-gray-600 dark:text-zinc-400 leading-relaxed line-clamp-3">
+                        {isEmptyText(p.descripcion)
+                          ? list.length > 0
+                            ? `Incluye ${list.slice(0, 3).map(c => prettyName(c.nombre)).join(', ')}${list.length > 3 ? ' y más' : ''}.`
+                            : 'Consulta el detalle de este programa en secretaría.'
+                          : p.descripcion}
+                      </p>
+                      {list.length > 0 && (
+                        <div className="mt-4 flex flex-wrap gap-1.5">
+                          {list.slice(0, 4).map(c => (
+                            <span key={c.id} className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-300">
+                              {prettyName(c.nombre)}
+                            </span>
+                          ))}
+                          {list.length > 4 && (
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-gray-500 dark:text-zinc-400">+{list.length - 4}</span>
+                          )}
+                        </div>
+                      )}
+                      <div className="mt-auto pt-6 flex items-center justify-between gap-3">
+                        {programMeta(p)}
+                        <button
+                          type="button"
+                          onClick={() => setOpenProgram(p)}
+                          className={`shrink-0 inline-flex items-center gap-1 text-sm font-bold ${cl.primaryText} group-hover:gap-2 transition-all`}
+                          aria-label={`Ver detalle de ${prettyName(p.nombre)}`}
+                        >
+                          Detalle <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </motion.article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* ============================== CURSOS ============================== */}
+        {sortedCourses.length > 0 && (
+          <section id="cursos" className="scroll-mt-20 py-20 sm:py-24">
+            <div className="max-w-6xl mx-auto px-5">
+              {sectionHeader("Cursos", "Lo que vas a aprender", "Nuestro catálogo de cursos. Cada uno indica en qué programas se dicta.")}
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {visibleCourses.map(c => {
+                  const inPrograms = servicesByCourse.get(c.id) || [];
+                  return (
+                    <motion.div
+                      key={c.id}
+                      {...reveal}
+                      className="flex gap-3 p-4 rounded-xl border border-gray-100 dark:border-zinc-800 hover:border-gray-200 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900/60 transition-colors"
+                    >
+                      <span className={`shrink-0 w-9 h-9 rounded-lg flex items-center justify-center ${cl.lightBg}`}>
+                        <BookOpen className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-gray-900 dark:text-white">{prettyName(c.nombre)}</h3>
+                        {!isEmptyText(c.descripcion) && (
+                          <p className="mt-0.5 text-xs text-gray-500 dark:text-zinc-400 line-clamp-2">{c.descripcion}</p>
+                        )}
+                        {inPrograms.length > 0 && (
+                          <p className="mt-1.5 text-[11px] text-gray-400 dark:text-zinc-500">
+                            En: {inPrograms.map(s => prettyName(s.nombre)).join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+              {sortedCourses.length > 12 && (
+                <div className="mt-8 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCourses(v => !v)}
+                    className="px-5 py-2.5 rounded-xl text-sm font-bold border border-gray-200 dark:border-zinc-700 text-gray-700 dark:text-zinc-200 hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors"
+                  >
+                    {showAllCourses ? 'Ver menos' : `Ver los ${sortedCourses.length} cursos`}
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* ============================== METODOLOGÍA ============================== */}
+        <section id="metodologia" className="scroll-mt-20 py-20 sm:py-24 bg-gray-50/70 dark:bg-zinc-900/40 border-y border-gray-100 dark:border-zinc-800/70">
+          <div className="max-w-6xl mx-auto px-5">
+            {sectionHeader("Metodología", "Seguimiento real, no solo clases", "Usamos nuestra propia plataforma para que cada avance quede registrado.")}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {methodology.map(m => (
+                <motion.div key={m.title} {...reveal} className="p-6 rounded-2xl bg-white dark:bg-zinc-900 border border-gray-200/80 dark:border-zinc-800">
+                  <span className={`w-11 h-11 rounded-xl flex items-center justify-center ${cl.lightBg}`}>
+                    <m.icon className="w-5 h-5" />
+                  </span>
+                  <h3 className="mt-5 font-bold text-gray-900 dark:text-white">{m.title}</h3>
+                  <p className="mt-2 text-sm text-gray-600 dark:text-zinc-400 leading-relaxed">{m.desc}</p>
                 </motion.div>
               ))}
             </div>
-          </motion.div>
-
-          {/* Right Block: Real-Time Selector Playground (Noticeable Interactive Demonstrations) */}
-          <motion.div 
-            initial={{ opacity: 0, x: 50 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            viewport={{ once: true, margin: "-100px" }}
-            transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-            className="space-y-6"
-          >
-            <div className="bg-white/70 dark:bg-zinc-900/60 backdrop-blur-2xl border border-gray-200/50 dark:border-zinc-800/80 rounded-[32px] p-6 shadow-2xl text-left flex flex-col justify-between min-h-[460px] relative overflow-hidden">
-              <div className="absolute top-0 right-0 bg-indigo-500 text-white font-black uppercase text-[8px] tracking-widest px-3 py-1 rounded-bl-xl shadow-md">
-                Demostración Interactiva
-              </div>
-
-              <div>
-                <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-450 font-mono">Explorador de Cátedras</span>
-                <h3 className="text-xl font-black text-gray-900 dark:text-white mt-1 leading-tight">
-                  Explora las herramientas que tendrás para cada grado
-                </h3>
-                <p className="text-xs text-gray-550 dark:text-zinc-400 mt-1.5 lead-relaxed">
-                  Haz clic en las pestañas para ver una representación real del software interactivo que se utiliza en cada rama de la academia.
-                </p>
-              </div>
-
-              {/* Toggle Buttons Tab */}
-              <div className="grid grid-cols-3 gap-2 p-1.5 bg-gray-150 dark:bg-zinc-950/60 rounded-2xl border border-gray-200/25 dark:border-zinc-800/60 my-4 z-10">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('labs')}
-                  className={`py-2 px-1 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${activeTab === 'labs' ? 'bg-white dark:bg-zinc-850 text-indigo-700 dark:text-cyan-400 shadow-md' : 'text-gray-550 dark:text-zinc-455 hover:bg-white/30'}`}
-                >
-                  🔬 Laboratorios
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('tesla')}
-                  className={`py-2 px-1 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${activeTab === 'tesla' ? 'bg-white dark:bg-zinc-850 text-indigo-700 dark:text-cyan-400 shadow-md' : 'text-gray-550 dark:text-zinc-455 hover:bg-white/30'}`}
-                >
-                  ⚡ Tutor Tesla
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('curriculum')}
-                  className={`py-2 px-1 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${activeTab === 'curriculum' ? 'bg-white dark:bg-zinc-850 text-indigo-700 dark:text-cyan-400 shadow-md' : 'text-gray-550 dark:text-zinc-455 hover:bg-white/30'}`}
-                >
-                  📖 Pizarra Tizas
-                </button>
-              </div>
-
-              {/* Changing Display Frame with slide animation */}
-              <div className="h-64 bg-slate-950 border border-zinc-800 rounded-3xl p-5 relative text-zinc-300 flex flex-col justify-between overflow-hidden">
-                <div className="absolute top-3 right-3 text-[8px] font-mono font-bold uppercase tracking-widest text-zinc-500 bg-zinc-900 border border-zinc-800/60 px-1.5 py-0.5 rounded-md pointer-events-none">
-                  Vista Previa Académica
-                </div>
-
-                <AnimatePresence mode="wait">
-                  {activeTab === 'labs' && (
-                    <motion.div
-                      key="preview-labs"
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.3 }}
-                      className="flex-1 flex flex-col justify-between text-left h-full"
-                    >
-                      <div>
-                        <h4 className="text-xs font-bold text-cyan-400 flex items-center gap-1.5 font-mono uppercase tracking-wider">
-                          <FlaskConical className="w-3.5 h-3.5 animate-pulse" />
-                          Simuladores de Física Dinámica
-                        </h4>
-                        <p className="text-[10px] text-zinc-440 mt-1 lines-clamp-2 leading-relaxed">
-                          Fomenta el autodescubrimiento mediante la manipulación experimental en tiempo real de constantes universales como la fricción, masa inercial, y amplitud de ondas.
-                        </p>
-                      </div>
-
-                      {/* Miniature Lab Visual representation */}
-                      <div className="flex-1 flex items-center justify-center gap-4 bg-zinc-900/60 rounded-2xl p-3 border border-zinc-800 h-24 my-2.5">
-                        <div className="flex flex-col items-center gap-1">
-                          <div className="w-3 h-3 rounded-full bg-emerald-400 animate-ping absolute opacity-30" />
-                          <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold font-mono">
-                            9.8
-                          </div>
-                          <span className="text-[7.5px] uppercase font-extrabold text-zinc-500">M/S²</span>
-                        </div>
-                        <div className="h-full w-px bg-zinc-800" />
-                        <div className="flex-1 space-y-1.5">
-                          <div className="flex justify-between text-[7px] text-zinc-500 font-extrabold uppercase">
-                            <span>Balance ácido-base de reacción</span>
-                            <span className="text-cyan-400 font-mono">pH 7.4 (Sanguíneo)</span>
-                          </div>
-                          <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden flex">
-                            <div className="h-full bg-cyan-400" style={{ width: '55%' }} />
-                            <div className="h-full bg-teal-400" style={{ width: '20%' }} />
-                          </div>
-                        </div>
-                      </div>
-
-                      <span className="text-[9px] text-indigo-400 font-bold tracking-wide">
-                        👉 Ideal para incentivar el razonamiento y la intuición matemática de los alumnos.
-                      </span>
-                    </motion.div>
-                  )}
-
-                  {activeTab === 'tesla' && (
-                    <motion.div
-                      key="preview-tesla"
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.3 }}
-                      className="flex-1 flex flex-col justify-between text-left h-full"
-                    >
-                      <div>
-                        <h4 className="text-xs font-bold text-amber-500 flex items-center gap-1.5 font-mono uppercase tracking-wider">
-                          <Cpu className="w-3.5 h-3.5" />
-                          Consultas Inteligentes en Vivo
-                        </h4>
-                        <p className="text-[10px] text-zinc-440 mt-1.5 lines-clamp-2 leading-relaxed">
-                          La IA Tesla no solo responde preguntas mecánicas; ayuda a los alumnos a programar, depurar códigos, entender fórmulas moleculares pesadas paso a paso con látex estructurado de alta legibilidad.
-                        </p>
-                      </div>
-
-                      <div className="bg-zinc-900 border border-zinc-800 p-3 rounded-2xl w-full my-2 flex flex-col gap-1.5 text-[9px] shadow-sm">
-                        <div className="flex items-center gap-1.5 text-amber-450 font-bold border-b border-zinc-805 pb-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                          <span>Tesla • Asesor IA Escolar</span>
-                        </div>
-                        <p className="text-zinc-300 italic">
-                          "La constante de Planck ($h \approx 6.626 \times 10^{-34}$ J·s) define la cuantización de paquetes de luz. ¿Calculamos la energía fotónica?"
-                        </p>
-                      </div>
-
-                      <span className="text-[9px] text-cyan-400 font-bold tracking-wide">
-                        🎯 Los docentes también utilizan Tesla para asentar calificaciones mediante dictado inteligente.
-                      </span>
-                    </motion.div>
-                  )}
-
-                  {activeTab === 'curriculum' && (
-                    <motion.div
-                      key="preview-chemistry"
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.3 }}
-                      className="flex-1 flex flex-col justify-between text-left h-full"
-                    >
-                      <div>
-                        <h4 className="text-xs font-bold text-emerald-400 flex items-center gap-1.5 font-mono uppercase tracking-wider">
-                          <PenTool className="w-3.5 h-3.5 text-emerald-400" />
-                          Pizarra de Tizones y Trazos de Precisión
-                        </h4>
-                        <p className="text-[10px] text-zinc-440 mt-1.5 lines-clamp-2 leading-relaxed">
-                          Incentiva la explicación de vectores con nuestra pizarra integrada que admite herramientas de dibujo, regla transportadora, regla de ángulos dinámica y borrado con motas.
-                        </p>
-                      </div>
-
-                      <div className="flex-1 flex items-center justify-center border border-zinc-800 bg-emerald-950/20 rounded-2xl h-14 p-2.5 my-2 text-center text-[10px] tracking-wide text-emerald-200 border-dashed border-emerald-500/30">
-                        <div className="space-y-1">
-                          <p className="font-serif italic text-emerald-300 font-bold">{"F = m · a \t y \t E = m · c²"}</p>
-                          <p className="text-[7.5px] uppercase tracking-widest text-emerald-500 font-mono">Trazado interactivo con soporte LaTeX integrado</p>
-                        </div>
-                      </div>
-
-                      <span className="text-[9px] text-indigo-400 font-bold tracking-wide">
-                        📏 Diseñado especialmente para exposiciones académicas fluidas en clase.
-                      </span>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-              </div>
-
-            </div>
-          </motion.div>
-
-        </div>
-      </section>
-
-      {/* DETAILED INTERACTIVE TUITION & REGISTRATION ESTIMATOR SECTION (INCENTIVES MATRICULA) */}
-      <section id="simulador-matricula" className="max-w-6xl mx-auto px-6 py-12 relative z-10 scroll-mt-24">
-        
-        <motion.div 
-          initial={{ opacity: 0, y: 60 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-100px" }}
-          transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-gradient-to-tr from-indigo-900/90 to-purple-950/90 border border-indigo-700/40 rounded-[32px] p-6 md:p-10 shadow-2xl relative overflow-hidden"
-        >
-          
-          {/* Subtle background circles */}
-          <div className="absolute top-[-50px] right-[-50px] w-80 h-80 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute bottom-[-50px] left-[-50px] w-80 h-80 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
-
-          <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
-            <span className="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest inline-block font-mono">
-              Inversión Académica 2026
-            </span>
-            <h2 className="text-3xl md:text-4.5xl font-black text-white tracking-tight">
-              Simula tu Plan de Admisión Científica
-              <Sparkles className="w-5 h-5 text-cyan-400 inline ml-1.5 animate-pulse" />
-            </h2>
-            <p className="text-xs text-indigo-200/80 leading-normal max-w-lg mx-auto">
-              Utiliza nuestro cotizador interactivo para obtener un presupuesto estimado del ciclo regular escolar con los descuentos por matriculación temprana aplicados automáticamente.
-            </p>
           </div>
+        </section>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center relative z-10">
-            
-            {/* Left controller panel */}
-            <div className="lg:col-span-7 bg-white/10 backdrop-blur-xl border border-white/10 rounded-2xl p-6 text-left space-y-5 text-white">
-              
-              {/* Option 1: Choose degree pipeline */}
-              <div className="space-y-2">
-                <label className="text-[10px] font-black uppercase tracking-widest text-indigo-200 block pl-1">
-                  Puntal Técnico / Ruta de Especialización:
-                </label>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setDegreeLevel('high')}
-                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${degreeLevel === 'high' ? 'bg-white text-indigo-950 border-white shadow-lg' : 'bg-white/5 text-white border-white/10 hover:bg-white/10'}`}
-                  >
-                    <span className="font-bold text-xs uppercase tracking-wider block">Básico Escolar</span>
-                    <span className="text-[9px] opacity-75 mt-0.5 mt-auto text-[7.5px] uppercase tracking-wide">C. Escolares Generales</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setDegreeLevel('tech')}
-                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${degreeLevel === 'tech' ? 'bg-white text-indigo-950 border-white shadow-lg' : 'bg-white/5 text-white border-white/10 hover:bg-white/10'}`}
-                  >
-                    <span className="font-bold text-xs uppercase tracking-wider block">Ingeniería Avanzada</span>
-                    <span className="text-[9px] opacity-75 mt-0.5 mt-auto text-[7.5px] uppercase tracking-wide">Física cuántica + Química</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setDegreeLevel('olympiad')}
-                    className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${degreeLevel === 'olympiad' ? 'bg-white text-indigo-950 border-white shadow-lg' : 'bg-white/5 text-white border-white/10 hover:bg-white/10'}`}
-                  >
-                    <span className="font-bold text-xs uppercase tracking-wider block">Olimpiada Científica</span>
-                    <span className="text-[9px] opacity-75 mt-0.5 mt-auto text-[7.5px] uppercase tracking-wide">Entrenamiento de Competición</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Option 2: Duration slider */}
-              <div className="space-y-2">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-indigo-200">
-                    Duración del Periodo Lectivo:
-                  </span>
-                  <span className="font-extrabold text-cyan-400 font-mono text-xs">
-                    {durationMonths} Meses {durationMonths === 12 ? '(Año Completo 🌟)' : durationMonths === 6 ? '(Medio año)' : ''}
-                  </span>
-                </div>
-                <input 
-                  type="range"
-                  min="3"
-                  max="12"
-                  step="3"
-                  value={durationMonths}
-                  onChange={(e) => setDurationMonths(parseInt(e.target.value))}
-                  className="w-full h-1.5 bg-indigo-950 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-                />
-                <div className="flex justify-between text-[8px] text-indigo-300 pl-1">
-                  <span>3 Meses (Trimestre)</span>
-                  <span>6 Meses (Semestre)</span>
-                  <span>9 Meses (Ciclo Estándar)</span>
-                  <span>12 Meses (Ciclo Anual Completo)</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 text-xs leading-relaxed border-t border-white/10">
-                <div className="flex gap-2">
-                  <div className="p-1 rounded bg-white/10 text-emerald-400 h-6 w-6 flex items-center justify-center font-bold">✓</div>
-                  <div>
-                    <strong className="text-white block font-bold">Acceso a todas las herramientas</strong>
-                    <span className="text-[10px] text-indigo-200">Pizarra, simuladores ilimitados y biblioteca.</span>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <div className="p-1 rounded bg-white/10 text-emerald-400 h-6 w-6 flex items-center justify-center font-bold">✓</div>
-                  <div>
-                    <strong className="text-white block font-bold">Canal Premium Tesla AI</strong>
-                    <span className="text-[10px] text-indigo-200">Consultas conversacionales 24/7 sin límites de tokens.</span>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-
-            {/* Right Estimator Display with beautiful highlights */}
-            <div className="lg:col-span-5 bg-white rounded-3xl p-6 text-indigo-950 flex flex-col justify-between text-left shadow-2xl relative min-h-[300px] border border-white">
-              
-              <div className="space-y-4">
-                <div className="flex justify-between items-center pb-3 border-b border-gray-100">
-                  <span className="text-[10px] font-black uppercase text-gray-500 tracking-wider">Plan Estimado de Colegiatura</span>
-                  <span className="text-[9px] bg-emerald-555/10 text-emerald-600 px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider">
-                    {tuition.discountPercentage > 0 ? `-${tuition.discountPercentage}% Promoción` : 'Suscripción Estándar'}
-                  </span>
-                </div>
-
-                <div className="space-y-1">
-                  <p className="text-[10px] text-gray-450 uppercase font-bold tracking-widest">Inversión Mensual Estimada</p>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-4xl font-black font-mono tracking-tight text-indigo-950">${tuition.monthly}</span>
-                    <span className="text-xs text-gray-500 font-bold font-sans">MXN/mes</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1 bg-gray-50 p-3.5 rounded-2xl border border-gray-100 text-xs">
-                  <div className="flex justify-between font-bold text-gray-600">
-                    <span>Inversión Total Periodo ({durationMonths}m):</span>
-                    <span className="font-mono text-gray-900">${tuition.total} MXN</span>
-                  </div>
-                  {parseFloat(tuition.saved) > 0 && (
-                    <div className="flex justify-between font-bold text-emerald-600">
-                      <span>Descuento Aplicado:</span>
-                      <span className="font-mono">-${tuition.saved} MXN</span>
+        {/* ============================== MATRÍCULA ============================== */}
+        <section id="matricula" className="scroll-mt-20 py-20 sm:py-24">
+          <div className="max-w-6xl mx-auto px-5 grid lg:grid-cols-2 gap-12 items-start">
+            <motion.div {...reveal}>
+              <span className={`text-xs font-bold uppercase tracking-[0.2em] ${cl.primaryText}`}>Matrícula</span>
+              <h2 className="mt-3 text-3xl sm:text-4xl font-black tracking-tight text-gray-900 dark:text-white">Matricularte es simple</h2>
+              <ol className="mt-8 space-y-6">
+                {steps.map((s, i) => (
+                  <li key={s.title} className="flex gap-4">
+                    <span className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-sm font-black text-white ${cl.primaryBg}`}>{i + 1}</span>
+                    <div>
+                      <h3 className="font-bold text-gray-900 dark:text-white">{s.title}</h3>
+                      <p className="mt-1 text-sm text-gray-600 dark:text-zinc-400 leading-relaxed">{s.desc}</p>
                     </div>
-                  )}
-                  <p className="text-[9.5px] text-zinc-500 mt-1.5 leading-normal font-semibold">
-                    *Para activar este precio y becas especiales de laboratorios, postula tus datos ingresando al portal.
+                  </li>
+                ))}
+              </ol>
+            </motion.div>
+
+            <motion.div {...reveal} className="rounded-3xl p-8 bg-gray-900 dark:bg-zinc-950 text-white border border-gray-800 dark:border-zinc-800 relative overflow-hidden">
+              <div className={`absolute -top-24 -right-24 w-72 h-72 rounded-full blur-3xl opacity-40 bg-gradient-to-br ${cl.gradient}`} aria-hidden="true" />
+              <div className="relative">
+                <h3 className="text-2xl font-black tracking-tight">¿Tienes dudas sobre la matrícula?</h3>
+                <p className="mt-2 text-sm text-gray-300">Te orientamos para elegir el programa adecuado.</p>
+
+                {hasContact ? (
+                  <ul className="mt-6 space-y-3 text-sm">
+                    {LANDING_CONTACT.telefono && (
+                      <li className="flex items-center gap-3"><Phone className="w-4 h-4 text-gray-400" /> {LANDING_CONTACT.telefono}</li>
+                    )}
+                    {LANDING_CONTACT.email && (
+                      <li className="flex items-center gap-3">
+                        <Mail className="w-4 h-4 text-gray-400" />
+                        <a href={`mailto:${LANDING_CONTACT.email}`} className="hover:underline">{LANDING_CONTACT.email}</a>
+                      </li>
+                    )}
+                    {LANDING_CONTACT.direccion && (
+                      <li className="flex items-center gap-3"><MapPin className="w-4 h-4 text-gray-400" /> {LANDING_CONTACT.direccion}</li>
+                    )}
+                    {LANDING_CONTACT.horario && (
+                      <li className="flex items-center gap-3"><Clock className="w-4 h-4 text-gray-400" /> {LANDING_CONTACT.horario}</li>
+                    )}
+                  </ul>
+                ) : (
+                  <p className="mt-6 text-sm text-gray-300 leading-relaxed">
+                    Acércate a nuestra secretaría con el DNI del estudiante y te ayudamos a completar la matrícula.
                   </p>
+                )}
+
+                <div className="mt-8 flex flex-col sm:flex-row gap-3">
+                  {generalWhatsapp && (
+                    <a
+                      href={generalWhatsapp}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-600 text-white transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" /> Escríbenos por WhatsApp
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => scrollToId('programas')}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold bg-white/10 hover:bg-white/15 text-white transition-colors"
+                  >
+                    Revisar programas
+                  </button>
                 </div>
               </div>
+            </motion.div>
+          </div>
+        </section>
 
-              <div className="mt-6">
-                <button
-                  id="estimator-btn-enroll-action"
-                  type="button"
-                  onClick={onStartLogin}
-                  className="w-full py-3.5 bg-gradient-to-tr from-indigo-650 to-indigo-805 text-white shadow-xl hover:shadow-indigo-500/20 active:scale-95 text-xs font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:brightness-110"
-                >
-                  Postular para Matricularse
-                  <ArrowRight className="w-4 h-4 animate-bounce" />
-                </button>
+        {/* ============================== NOVEDADES ============================== */}
+        {latestNews.length > 0 && (
+          <section id="novedades" className="scroll-mt-20 py-20 sm:py-24 bg-gray-50/70 dark:bg-zinc-900/40 border-t border-gray-100 dark:border-zinc-800/70">
+            <div className="max-w-6xl mx-auto px-5">
+              {sectionHeader("Novedades", "Lo último en ENLACEC")}
+              <div className="grid md:grid-cols-3 gap-5">
+                {latestNews.map(n => (
+                  <motion.article key={n.id} {...reveal} className="rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-gray-200/80 dark:border-zinc-800 flex flex-col">
+                    {n.imageUrl ? (
+                      <img src={n.imageUrl} alt="" loading="lazy" className="w-full h-44 object-cover" />
+                    ) : (
+                      <div className={`h-24 flex items-center justify-center ${cl.lightBg}`}>
+                        <Newspaper className="w-7 h-7" />
+                      </div>
+                    )}
+                    <div className="p-5">
+                      {n.date && <p className="text-xs text-gray-500 dark:text-zinc-400">{n.date}</p>}
+                      <h3 className="mt-1 font-bold text-gray-900 dark:text-white">{n.titulo || n.title}</h3>
+                      {n.content && <p className="mt-2 text-sm text-gray-600 dark:text-zinc-400 line-clamp-3">{n.content}</p>}
+                    </div>
+                  </motion.article>
+                ))}
               </div>
-
             </div>
+          </section>
+        )}
+      </main>
 
+      {/* ============================== FOOTER ============================== */}
+      <footer className="border-t border-gray-100 dark:border-zinc-800">
+        <div className="max-w-6xl mx-auto px-5 py-10 flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-50 dark:bg-zinc-800 ring-1 ring-gray-200 dark:ring-zinc-700">
+              <EnlaceCIcon className="w-4 h-4" />
+            </span>
+            <span className="text-sm text-gray-500 dark:text-zinc-400">
+              © {new Date().getFullYear()} Academia ENLACEC
+            </span>
           </div>
-
-        </motion.div>
-      </section>
-
-      {/* FINAL CALL TO ACTION SECTION */}
-      <section className="max-w-4xl mx-auto px-6 py-12 relative z-10 text-center">
-        <motion.div 
-          initial={{ opacity: 0, y: 50 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-100px" }}
-          className="bg-gradient-to-tr from-indigo-950 to-slate-900 border border-indigo-700/25 rounded-3xl p-8 md:p-12 shadow-2xl relative overflow-hidden"
-          whileHover={{ scale: 1.01 }}
-          transition={{ duration: 0.4 }}
-        >
-          {/* Intense background circle highlights */}
-          <div className="absolute top-[-50px] right-[-50px] w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute bottom-[-50px] left-[-50px] w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-          <div className="space-y-6 relative z-10">
-            <h2 className="text-2xl md:text-3.5xl font-black text-white tracking-tight leading-tight">
-              ¿Listo para postular a la <br />
-              Academia Científica ENLACEC?
-            </h2>
-            <p className="max-w-xl mx-auto text-xs md:text-sm text-indigo-200/80 leading-relaxed font-semibold">
-              Ofrecemos accesos automatizados con un solo clic para los perfiles demostrativos de administradores y profesores titulares. ¡Explora las herramientas completas de inmediato!
-            </p>
-
-            <motion.button
-              whileHover={{ scale: 1.04, boxShadow: '0 10px 25px -5px rgba(99, 102, 241, 0.4)' }}
-              whileTap={{ scale: 0.98 }}
-              id="cta-enroll-redirect"
-              type="button"
-              onClick={onStartLogin}
-              className={`mx-auto px-10 py-4 rounded-2xl text-xs font-black uppercase tracking-widest text-white shadow-2xl cursor-pointer flex items-center gap-2 ${cl.primaryBg} hover:brightness-110`}
-            >
-              Comenzar Evaluación e Ingresar
-              <ArrowRight className="w-4 h-4 animate-pulse" />
-            </motion.button>
-          </div>
-        </motion.div>
-      </section>
-
-      {/* FOOTER */}
-      <motion.footer 
-        initial={{ opacity: 0 }}
-        whileInView={{ opacity: 1 }}
-        viewport={{ once: true }}
-        transition={{ duration: 1 }}
-        className="mt-8 border-t border-gray-250/30 dark:border-zinc-900/40 pt-8 text-center max-w-6xl mx-auto px-6 select-none relative z-10"
-      >
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-gray-500 dark:text-zinc-500 font-bold">
-          <div className="flex items-center gap-2">
-            <EnlaceCIcon className="w-5 h-5 text-gray-400 dark:text-zinc-650" />
-            <span>Academia Científica ENLACEC © 2026 • Todos los Derechos Reservados</span>
-          </div>
-          <div className="flex gap-4">
-            <span className="hover:text-indigo-500 transition-colors">Admisión v1.2</span>
-            <span>•</span>
-            <span className="hover:text-indigo-500 transition-colors">Seguridad de Enlaces Criptográficos</span>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm">
+            {navLinks.map(l => (
+              <button key={l.id} type="button" onClick={() => scrollToId(l.id)} className="text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white">
+                {l.label}
+              </button>
+            ))}
+            <button type="button" onClick={onStartLogin} className={`font-semibold ${cl.primaryText} hover:underline`}>
+              Acceso para docentes y administración
+            </button>
           </div>
         </div>
-      </motion.footer>
+      </footer>
+
+      {/* ============================== PROGRAM DETAIL ============================== */}
+      <Modal
+        open={!!openProgram}
+        onClose={() => setOpenProgram(null)}
+        title={openProgram ? prettyName(openProgram.nombre) : ''}
+        subtitle={openProgram && !isEmptyText(openProgram.descripcion) ? openProgram.descripcion : undefined}
+        icon={<Layers className="w-5 h-5" />}
+        size="md"
+        footer={
+          openProgram ? (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full">
+              {programMeta(openProgram)}
+              {whatsappLink(`Hola, quisiera información sobre el programa ${prettyName(openProgram.nombre)}.`) ? (
+                <a
+                  href={whatsappLink(`Hola, quisiera información sobre el programa ${prettyName(openProgram.nombre)}.`)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-600 text-white"
+                >
+                  <MessageCircle className="w-4 h-4" /> Consultar matrícula
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenProgram(null);
+                    setTimeout(() => scrollToId('matricula'), 200);
+                  }}
+                  className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white ${cl.primaryBg} ${cl.primaryHoverBg}`}
+                >
+                  Cómo matricularme <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
+        {openProgram && (
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-zinc-400 mb-3">
+              Cursos incluidos ({(coursesByService.get(openProgram.id) || []).length})
+            </h4>
+            {(coursesByService.get(openProgram.id) || []).length === 0 ? (
+              <p className="text-sm text-gray-500 dark:text-zinc-400">Consulta en secretaría los cursos de este programa.</p>
+            ) : (
+              <ul className="grid sm:grid-cols-2 gap-2">
+                {(coursesByService.get(openProgram.id) || []).map(c => (
+                  <li key={c.id} className="flex gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-zinc-800/60">
+                    <BookOpen className={`w-4 h-4 mt-0.5 shrink-0 ${cl.primaryText}`} />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 dark:text-white">{prettyName(c.nombre)}</p>
+                      {!isEmptyText(c.descripcion) && <p className="text-xs text-gray-500 dark:text-zinc-400 line-clamp-2">{c.descripcion}</p>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };
